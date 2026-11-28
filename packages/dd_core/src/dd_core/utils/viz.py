@@ -438,10 +438,7 @@ class VizPackageHandler:
 
     @staticmethod
     def _pillow_convert_b64_to_np(image: B64Str) -> PixelValues:
-        array = base64.b64decode(image)
-        im_file = BytesIO(array)
-        pil_image = Image.open(im_file)
-        return np.array(pil_image)[:, :, ::-1]
+        return VizPackageHandler._pillow_convert_bytes_to_np(base64.b64decode(image))
 
     def convert_bytes_to_np(self, image_bytes: bytes) -> PixelValues:
         """
@@ -463,9 +460,8 @@ class VizPackageHandler:
 
     @staticmethod
     def _pillow_convert_bytes_to_np(image_bytes: bytes) -> PixelValues:
-        image = Image.open(BytesIO(image_bytes))
-        np_image = np.array(image)
-        return np_image
+        with Image.open(BytesIO(image_bytes)) as image:
+            return np.array(image.convert("RGB"))[:, :, ::-1]
 
     def resize(self, image: PixelValues, width: int, height: int, interpolation: str) -> PixelValues:
         """
