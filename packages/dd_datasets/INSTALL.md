@@ -80,5 +80,5 @@ print(dd_datasets.__version__)
 
 ## Python Version
 
-Requires Python 3.10 or higher.
+Requires Python 3.11 or higher.
 

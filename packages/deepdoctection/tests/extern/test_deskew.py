@@ -26,7 +26,7 @@ is not available.
 """
 
 import pytest
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
 
 import shared_test_utils as stu
 from dd_core.utils.env_info import SETTINGS
@@ -53,7 +53,9 @@ def test_jdeskew_predict_and_transform_opencv() -> None:
     assert det.angle == 4.5326
 
     img_out = skewer.transform_image(img_in, det)  # type: ignore
-    assert_array_equal(img_gt, img_out)
+    # OpenCV 4 and 5 interpolate slightly differently when rotating
+    assert img_gt is not None
+    assert_allclose(img_out.astype(int), img_gt.astype(int), atol=5)
 
 
 @pytest.mark.skipif(not jdeskew_available(), reason="Requires jdeskew to be installed")

@@ -555,7 +555,7 @@ def segment_table(
         for idx, cell in enumerate(cells):
             cell_positions_rows = cell_index_rows == idx
             rows_of_cell = [rows[k] for k in row_index[cell_positions_rows]]
-            rs = np.count_nonzero(cell_index_rows == idx)
+            rs = int(np.count_nonzero(cell_index_rows == idx))
             if len(rows_of_cell):
                 row_number = min(row.get_sub_category(CellKey.ROW_NUMBER).category_id for row in rows_of_cell)
             else:
@@ -563,7 +563,7 @@ def segment_table(
 
             cell_positions_cols = cell_index_cols == idx
             cols_of_cell = [columns[k] for k in col_index[cell_positions_cols]]
-            cs = np.count_nonzero(cell_index_cols == idx)
+            cs = int(np.count_nonzero(cell_index_cols == idx))
             if len(cols_of_cell):
                 col_number = min(col.get_sub_category(CellKey.COLUMN_NUMBER).category_id for col in cols_of_cell)
             else:

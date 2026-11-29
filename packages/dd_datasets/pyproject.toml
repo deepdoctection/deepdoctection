@@ -4,33 +4,34 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dd-datasets"
-version = "1.4.0"
+version = "1.5.0"
 authors = [
     {name = "Dr. Janis Meyer"}
 ]
 description = "Dataset building and processing tools for deepdoctection"
 readme = "README.md"
 license = {text = "Apache License 2.0"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: Apache Software License",
     "Natural Language :: English",
     "Operating System :: POSIX :: Linux",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
 dependencies = [
-    "dd_core>=1.0",
+    "dd_core>=1.5.0",
     "jsonlines==3.1.0",
 ]
 
 [project.optional-dependencies]
 full = [
-    "lxml>=4.9.1",
+    "lxml>=6.1.0",
 ]
 
 types = [
@@ -41,12 +42,12 @@ types = [
 dev = [
     "black==25.11.0",
     "isort==7.0.0",
-    "pylint==4.0.2",
+    "pylint==4.0.9",
 ]
 
 test = [
     "hypothesis",
-    "pytest==9.0.1",
+    "pytest==9.0.3",
     "pytest-cov==7.0.0",
 ]
 
@@ -66,14 +67,14 @@ dd_datasets = ["py.typed", "datasets/instances/xsl/*.xsl"]
 
 [tool.black]
 line-length = 120
-target-version = ['py310']
+target-version = ['py311']
 
 [tool.isort]
 profile = "black"
 line_length = 120
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

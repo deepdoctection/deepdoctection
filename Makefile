@@ -13,10 +13,10 @@ help: ## Show this help message
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' Makefile | sed 's/:.*##/: /' | sort
 
 analyze: ## Run type checks for all packages. Set R=1 to recreate tox envs
-	tox -c packages/tox.ini -e py310-type-all $(TOX_R)
+	tox -c packages/tox.ini -e py311-type-all $(TOX_R)
 
 check-lint-and-format: ## Run lint and format checks for all packages. Set R=1 to recreate tox envs
-	tox -c packages/tox.ini -e py310-check-format-and-lint-all $(TOX_R)
+	tox -c packages/tox.ini -e py311-check-format-and-lint-all $(TOX_R)
 
 clean: clean-build clean-pyc clean-test ## Clean build, Python, and test artifacts
 
@@ -52,10 +52,13 @@ clean-test: ## Remove test and coverage artifacts (top-level and packages)
 		-name 'coverage.xml' \
 	\) -exec rm -f {} +
 
+check-security: ## List minimum versions in pyproject.toml with known security advisories (needs Python >= 3.11)
+	$(PYTHON) scripts/check_security.py
+
 qa: analyze check-lint-and-format ## Run full QA suite (types, lint, format)
 
 format: ## Auto-format all Python code. Set R=1 to recreate tox envs
-	tox -c packages/tox.ini -e py310-format-all $(TOX_R)
+	tox -c packages/tox.ini -e py311-format-all $(TOX_R)
 
 install-dd: check-venv ## Install editable packages with extras
 	pip install --no-build-isolation "detectron2 @ git+https://github.com/deepdoctection/detectron2.git"
@@ -77,7 +80,7 @@ package_actions: check-venv ## Build packages for dd_core, dd_datasets, deepdoct
 	cd packages/deepdoctection && $(PYTHON) -m build
 
 # default env if ENV is not provided
-TOX_ENV ?= py310-core-test
+TOX_ENV ?= py311-core-test
 
 test: ## Run tests via tox. TOX_ENV selectable and R=1 to recreate tox envs
 	tox -c packages/tox.ini -e $(TOX_ENV) $(TOX_R)

@@ -35,6 +35,10 @@ from .error import DuplicateObjectTypeError
 class ObjectTypes(str, Enum):
     """Base Class for describing objects as attributes of Enums"""
 
+    # Since Python 3.11, f-strings and format() of a str-mixin Enum render "ClassName.MEMBER" instead of the value
+    def __format__(self, format_spec: str) -> str:
+        return str(self.value).__format__(format_spec)
+
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}.{self.name}>"
 

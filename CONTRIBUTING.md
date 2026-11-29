@@ -116,7 +116,7 @@ make test-tf  # Runs the basic, additional and tf_deps groups.
 ``` 
 
 You can trigger Github Actions to run the tests by pushing your changes to your fork by adding `[force ci]` to your 
-commit message. This will run formatting checks, mypy, pylint and tests und Python 3.8 and 3.10. 
+commit message. This will run formatting checks, mypy, pylint and tests und Python 3.11, 3.12 and 3.14. 
 
 
 

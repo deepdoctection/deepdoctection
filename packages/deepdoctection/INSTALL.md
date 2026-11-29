@@ -4,7 +4,7 @@ This guide covers the installation of the `deepdoctection` package.
 
 ## Prerequisites
 
-- Python >= 3.10
+- Python >= 3.11
 - pip or uv package manager
 
 ## Installation Options

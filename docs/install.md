@@ -8,7 +8,7 @@
 Everything in the overview listed below the **deep**doctection layer are necessary requirements. 
 
 - Linux, macOS and Windows should work. We haven't tried on Windows but there is a [Dockerfile](https://github.com/deepdoctection/deepdoctection/tree/master/docker/gpu/Dockerfile) available.
-- Python >= 3.10
+- Python >= 3.11
 - 2.6 <= PyTorch
 - To fine-tune models, a GPU is recommended.
 
@@ -50,8 +50,8 @@ To run a simple **deep**doctection pipeline with default configuration, you can 
 
 ```
 uv pip install timm
-uv pip install "transformers>=4.48.0,<5.0.0"
-uv pip install python-doctr>=1.0.0
+uv pip install "transformers>=5.10.0"
+uv pip install "python-doctr>=1.0.0"
 uv pip install deepdoctection
 ```
 
@@ -164,7 +164,36 @@ make format
 ```
 
 To run QA suite:
-
+Don??
 ```bash
 make qa
 ```
+
+### Security updates of dependencies
+
+The minimum versions in the `pyproject.toml` files decide which versions users are allowed to install. Check them
+monthly and before each release.
+
+1. Activate an environment with Python 3.11 or higher and run:
+
+    ```bash
+    make check-security
+    ```
+
+    It lists every direct dependency whose minimum version has a known security advisory, and the version to raise it
+    to. Packages that are only installed as dependencies of other packages are not checked.
+
+2. Raise the listed minimum versions in `packages/*/pyproject.toml`.
+3. For a release, set the new version. This also raises the minimum versions between `dd_core`, `dd_datasets` and
+   `deepdoctection`:
+
+    ```bash
+    python scripts/bump_version.py <new_version>
+    ```
+
+4. Open a pull request to `master`. The tests start automatically. Merge once they pass.
+5. Release to PyPI, `dd_core` first, then `dd_datasets`, then `deepdoctection`. Users only get the new minimum
+   versions with a release.
+6. After the release, update the `requirements.txt` files if needed (`make up-req`, `make up-req-docs`). They resolve
+   the internal packages from PyPI, so this only works once the new version is published.
+
