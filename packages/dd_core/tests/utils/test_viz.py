@@ -110,9 +110,10 @@ class TestVizHandlerConvertBytesToNp:
     def test_pillow_decodes_bgr(
         monkeypatch: pytest.MonkeyPatch,
         mode: str,
-        pixel: int | tuple[int, ...],
+        pixel: int | tuple[int, int, int] | tuple[int, int, int, int],
         expected: tuple[int, int, int],
     ) -> None:
+        """Pillow decodes bytes and base64 input into 3 channel BGR arrays"""
         monkeypatch.setenv("USE_DD_OPENCV", "False")
         monkeypatch.setenv("USE_DD_PILLOW", "True")
         handler = VizPackageHandler()
@@ -122,9 +123,7 @@ class TestVizHandlerConvertBytesToNp:
         expected_image = np.array([[expected]], dtype=np.uint8)
 
         np.testing.assert_array_equal(handler.convert_bytes_to_np(data), expected_image)
-        np.testing.assert_array_equal(
-            handler.convert_b64_to_np(base64.b64encode(data).decode("ascii")), expected_image
-        )
+        np.testing.assert_array_equal(handler.convert_b64_to_np(base64.b64encode(data).decode("ascii")), expected_image)
 
 
 class TestVizHandlerResize:
