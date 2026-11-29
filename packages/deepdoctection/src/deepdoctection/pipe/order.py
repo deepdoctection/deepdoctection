@@ -337,15 +337,14 @@ class OrderGenerator:
         np.fill_diagonal(ioa_matrix, 0)
         output = ioa_matrix > self.ioa_column_threshold
         child_index, parent_index = output.nonzero()
-        column_dict = dict(zip(child_index, parent_index))
-        column_dict = {int(key): int(val) for key, val in column_dict.items()}
+        column_dict = {int(key): int(val) for key, val in zip(child_index, parent_index)}
         counter = 0
         for idx, _ in enumerate(columns):
             if idx not in column_dict:
                 column_dict[idx] = counter
                 counter += 1
         if logger.isEnabledFor(DEBUG):
-            logger.debug(LoggingRecord("consolidated columns", copy(column_dict)))
+            logger.debug(LoggingRecord("consolidated columns", {"columns": copy(column_dict)}))
         return column_dict
 
     @staticmethod

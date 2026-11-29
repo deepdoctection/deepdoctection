@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "shared-test-utils"
 version = "1.0.0"
 description = "Shared test utilities (factories, Tier-A assets manifest & loader) for the deepdoctection monorepo"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 dependencies = [
     "PyYAML>=6.0.1",

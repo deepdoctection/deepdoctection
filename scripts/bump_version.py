@@ -20,6 +20,8 @@ Expected repo layout:
 What it updates:
 - In each `pyproject.toml`: `[project]` section `version = "..."`.
 - In each package `__init__.py`: `__version__ = "..."`.
+- In each `pyproject.toml`: minimum versions of the internal packages, e.g. `dd-core[full]>=...`.
+- In `docker/gpu/Dockerfile`: `ARG DEEPDOCTECTION_VERSION=...`.
 
 Usage:
 - From repository root:
@@ -105,6 +107,20 @@ def update_init_py_version(init_path: Path, new_version: str, *, dry_run: bool) 
         write_text(init_path, updated)
     return True
 
+def update_internal_minimums(pyproject_path: Path, new_version: str, *, dry_run: bool) -> bool:
+    """Raise the minimum of every internal dependency such as `"dd-core[full]>=1.0.1"` to the new version."""
+    content = read_text(pyproject_path)
+
+    requirement_re = re.compile(r'("(?:dd[-_]core|dd[-_]datasets)(?:\[[^\]]*\])?>=)[^",;]+(")')
+    updated = requirement_re.sub(rf"\g<1>{new_version}\g<2>", content)
+    if updated == content:
+        return False
+
+    if not dry_run:
+        write_text(pyproject_path, updated)
+    return True
+
+
 def update_dockerfile_version(dockerfile_path: Path, new_version: str, *, dry_run: bool) -> bool:
     content = read_text(dockerfile_path)
 
@@ -172,6 +188,9 @@ def main(argv: list[str]) -> int:
     try:
         for p in targets_pyproject:
             if update_pyproject_version(p, new_version, dry_run=args.dry_run):
+                changed.append(p)
+        for p in targets_pyproject:
+            if update_internal_minimums(p, new_version, dry_run=args.dry_run) and p not in changed:
                 changed.append(p)
         for p in targets_init:
             if update_init_py_version(p, new_version, dry_run=args.dry_run):

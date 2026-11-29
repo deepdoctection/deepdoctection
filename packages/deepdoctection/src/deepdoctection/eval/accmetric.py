@@ -220,7 +220,7 @@ def f1_score(
     f_1 = 2 * np_precision * np_recall / (np_precision + np_recall)
     if per_label:
         return f_1
-    return np.average(f_1)  # type: ignore
+    return np.average(f_1)
 
 
 class ClassificationMetric(MetricBase):

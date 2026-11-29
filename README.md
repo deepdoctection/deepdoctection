@@ -114,7 +114,7 @@ alt="text" width="40%">
 
 ![requirements](https://github.com/deepdoctection/deepdoctection/raw/master/docs/_imgs/install_01.png)
 
-- Python >= 3.10
+- Python >= 3.11
 - PyTorch >= 2.6
 - To fine-tune models, a GPU is recommended.
 
