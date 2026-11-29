@@ -19,14 +19,17 @@
 Testing the module utils.viz
 """
 
+import base64
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from PIL import Image
 
-from dd_core.utils.viz import viz_handler
+from dd_core.utils.viz import VizPackageHandler, viz_handler
 
 
 class TestVizHandlerReadWrite:
@@ -94,6 +97,34 @@ class TestVizHandlerConvertBytesToNp:
         assert isinstance(result, np.ndarray)
         assert result.shape == np_image.shape
         assert np.array_equal(result, np_image)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "mode,pixel,expected",
+        [
+            ("RGB", (255, 64, 0), (0, 64, 255)),
+            ("RGBA", (255, 64, 0, 127), (0, 64, 255)),
+            ("L", 37, (37, 37, 37)),
+        ],
+    )
+    def test_pillow_decodes_bgr(
+        monkeypatch: pytest.MonkeyPatch,
+        mode: str,
+        pixel: int | tuple[int, ...],
+        expected: tuple[int, int, int],
+    ) -> None:
+        monkeypatch.setenv("USE_DD_OPENCV", "False")
+        monkeypatch.setenv("USE_DD_PILLOW", "True")
+        handler = VizPackageHandler()
+        buffer = BytesIO()
+        Image.new(mode, (1, 1), pixel).save(buffer, format="PNG")
+        data = buffer.getvalue()
+        expected_image = np.array([[expected]], dtype=np.uint8)
+
+        np.testing.assert_array_equal(handler.convert_bytes_to_np(data), expected_image)
+        np.testing.assert_array_equal(
+            handler.convert_b64_to_np(base64.b64encode(data).decode("ascii")), expected_image
+        )
 
 
 class TestVizHandlerResize:
