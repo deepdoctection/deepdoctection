@@ -86,33 +86,6 @@ test: ## Run tests via tox. TOX_ENV selectable and R=1 to recreate tox envs
 	tox -c packages/tox.ini -e $(TOX_ENV) $(TOX_R)
 
 
-up-req: check-venv ## Update requirements.txt for all packages from pyproject.toml
-	@echo "--> Updating Python requirements from pyproject.toml"
-	pip-compile \
-		--output-file packages/dd_core/requirements.txt \
-		--resolver=backtracking \
-		--extra full \
-		--extra dev \
-		--extra test \
-		packages/dd_core/pyproject.toml -c /dev/null
-	# dd_datasets: full+dev+test
-	pip-compile \
-		--output-file packages/dd_datasets/requirements.txt \
-		--resolver=backtracking \
-		--extra full \
-		--extra dev \
-		--extra test \
-		packages/dd_datasets/pyproject.toml -c /dev/null
-	# deepdoctection: full+dev+test
-	pip-compile \
-		--output-file packages/deepdoctection/requirements.txt \
-		--resolver=backtracking \
-		--extra full \
-		--extra dev \
-		--extra test \
-		packages/deepdoctection/pyproject.toml -c /dev/null
-	@echo "--> Done updating Python requirements"
-
 up-req-docs: check-venv ## Update docs requirements from deepdoctection extras
 	@echo "--> Updating docs requirements from pyproject.toml"
 	pip-compile \

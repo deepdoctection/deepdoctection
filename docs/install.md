@@ -194,6 +194,6 @@ monthly and before each release.
 4. Open a pull request to `master`. The tests start automatically. Merge once they pass.
 5. Release to PyPI, `dd_core` first, then `dd_datasets`, then `deepdoctection`. Users only get the new minimum
    versions with a release.
-6. After the release, update the `requirements.txt` files if needed (`make up-req`, `make up-req-docs`). They resolve
-   the internal packages from PyPI, so this only works once the new version is published.
+6. After the release, update `docs/requirements.txt` if needed (`make up-req-docs`). It resolves the internal packages
+   from PyPI, so this only works once the new version is published.
 
