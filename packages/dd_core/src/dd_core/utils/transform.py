@@ -500,14 +500,12 @@ class RotationTransform(BaseTransform):
             raise ValueError("Initialize image_width and image_height first")
 
         if self.angle == 90:
-            self.image_width = self.image_height
             coords[:, [0, 1, 2, 3]] = coords[:, [1, 2, 3, 0]]
             coords[:, [1, 3]] = self.image_width - coords[:, [1, 3]]
         elif self.angle == 180:
             coords[:, [0, 2]] = self.image_width - coords[:, [2, 0]]
             coords[:, [1, 3]] = self.image_height - coords[:, [3, 1]]
         elif self.angle == 270:
-            self.image_height = self.image_width
             coords[:, [0, 1, 2, 3]] = coords[:, [3, 0, 1, 2]]
             coords[:, [0, 2]] = self.image_height - coords[:, [0, 2]]
 
@@ -530,16 +528,14 @@ class RotationTransform(BaseTransform):
             raise ValueError("Initialize image_width and image_height first")
 
         if self.angle == 90:
-            self.image_height = self.image_width
             coords[:, [0, 1, 2, 3]] = coords[:, [3, 0, 1, 2]]
-            coords[:, [0, 2]] = self.image_height - coords[:, [0, 2]]
+            coords[:, [0, 2]] = self.image_width - coords[:, [0, 2]]
         elif self.angle == 180:
             coords[:, [0, 2]] = self.image_width - coords[:, [2, 0]]
             coords[:, [1, 3]] = self.image_height - coords[:, [3, 1]]
         elif self.angle == 270:
-            self.image_width = self.image_height
             coords[:, [0, 1, 2, 3]] = coords[:, [1, 2, 3, 0]]
-            coords[:, [1, 3]] = self.image_width - coords[:, [1, 3]]
+            coords[:, [1, 3]] = self.image_height - coords[:, [1, 3]]
         return coords
 
     def clone(self) -> RotationTransform:
