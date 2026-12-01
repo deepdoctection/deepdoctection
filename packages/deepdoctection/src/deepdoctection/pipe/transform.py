@@ -54,6 +54,7 @@ class SimpleTransformService(PipelineComponent):
 
     def serve(self, dp: Image) -> None:
         if dp.image is not None:
+            orig_width, orig_height = dp.width, dp.height
             detection_result = self.transform_predictor.predict(dp.image)
             transformed_image = self.transform_predictor.transform_image(dp.image, detection_result)
             self.dp_manager.datapoint.clear_image(True)
@@ -70,7 +71,7 @@ class SimpleTransformService(PipelineComponent):
             for ann in dp.get_annotation():
                 box = ann.get_bounding_box()
                 if not box.absolute_coords:
-                    box = box.transform(dp.width, dp.height)
+                    box = box.transform(orig_width, orig_height, absolute_coords=True)
                 detect_results.append(
                     DetectionResult(
                         box=box.to_list(mode="xyxy"),
@@ -79,8 +80,8 @@ class SimpleTransformService(PipelineComponent):
                         class_id=ann.category_id,
                         uuid=ann.annotation_id,
                         angle=detection_result.angle,
-                        image_width=dp.width,  # we need the original width, not the transformed width
-                        image_height=dp.height,  # same with height
+                        image_width=orig_width,  # we need the original width, not the transformed width
+                        image_height=orig_height,  # same with height
                     )
                 )
             output_detect_results = self.transform_predictor.transform_coords(detect_results)
