@@ -209,3 +209,37 @@ class TestRotationTransform:
         result = transform.apply_coords(coords.copy())
         assert result.shape == coords.shape
         assert not np.array_equal(result, coords)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "angle,expected",
+        [
+            (90, np.array([[10.0, 60.0, 30.0, 90.0]], dtype=np.float32)),
+            (180, np.array([[60.0, 70.0, 90.0, 90.0]], dtype=np.float32)),
+            (270, np.array([[70.0, 110.0, 90.0, 140.0]], dtype=np.float32)),
+            (360, np.array([[110.0, 10.0, 140.0, 30.0]], dtype=np.float32)),
+        ],
+    )
+    def test_rotation_transform_coords_match_rotated_image_and_roundtrip(
+        angle: Literal[90, 180, 270, 360], expected: NDArray[np.float32]
+    ) -> None:
+        """Test RotationTransform.apply_coords and inverse_apply_coords on a non-square image"""
+        img = np.zeros((100, 200, 3), dtype=np.uint8)
+        img[10:30, 110:140, :] = 255
+        orig_box = np.array([[110.0, 10.0, 140.0, 30.0]], dtype=np.float32)
+
+        transform = RotationTransform(angle)
+        rot_img = transform.apply_image(img)
+        ys, xs = np.where(rot_img[:, :, 0] > 128)
+        pixel_box = np.array([[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]], dtype=np.float32)
+
+        rotated_box = transform.apply_coords(orig_box.copy())
+        assert np.array_equal(rotated_box, expected)
+        assert np.array_equal(rotated_box, pixel_box)
+        assert transform.image_width == 200
+        assert transform.image_height == 100
+
+        restored_box = transform.inverse_apply_coords(rotated_box.copy())
+        assert np.array_equal(restored_box, orig_box)
+        assert transform.image_width == 200
+        assert transform.image_height == 100
