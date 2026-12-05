@@ -164,8 +164,8 @@ class ResizeTransform(BaseTransform):
             new_h: Target height.
             new_w: Target width.
             interp: Interpolation method, that depends on the image processing library. Currently, it supports
-                `NEAREST`, `BOX`, `BILINEAR`, `BICUBIC` and `VIZ` for PIL or `INTER_NEAREST`, `INTER_LINEAR`,
-                `INTER_AREA` or `VIZ` for OpenCV.
+                `NEAREST`, `BOX`, `BILINEAR` and `BICUBIC` for PIL or `INTER_NEAREST`, `INTER_LINEAR` and
+                `INTER_AREA` for OpenCV. `VIZ` (bilinear) and `AREA` (for downscaling) work with both.
         """
         self.h = h
         self.w = w
@@ -181,6 +181,7 @@ class ResizeTransform(BaseTransform):
             "INTER_LINEAR": "bilinear",
             "BICUBIC": "bicubic",
             "INTER_AREA": "area",
+            "AREA": "area",
             "VIZ": "bilinear",
         }
         self.torch_interp = interp_map.get(interp, "bilinear")
@@ -500,14 +501,12 @@ class RotationTransform(BaseTransform):
             raise ValueError("Initialize image_width and image_height first")
 
         if self.angle == 90:
-            self.image_width = self.image_height
             coords[:, [0, 1, 2, 3]] = coords[:, [1, 2, 3, 0]]
             coords[:, [1, 3]] = self.image_width - coords[:, [1, 3]]
         elif self.angle == 180:
             coords[:, [0, 2]] = self.image_width - coords[:, [2, 0]]
             coords[:, [1, 3]] = self.image_height - coords[:, [3, 1]]
         elif self.angle == 270:
-            self.image_height = self.image_width
             coords[:, [0, 1, 2, 3]] = coords[:, [3, 0, 1, 2]]
             coords[:, [0, 2]] = self.image_height - coords[:, [0, 2]]
 
@@ -530,16 +529,14 @@ class RotationTransform(BaseTransform):
             raise ValueError("Initialize image_width and image_height first")
 
         if self.angle == 90:
-            self.image_height = self.image_width
             coords[:, [0, 1, 2, 3]] = coords[:, [3, 0, 1, 2]]
-            coords[:, [0, 2]] = self.image_height - coords[:, [0, 2]]
+            coords[:, [0, 2]] = self.image_width - coords[:, [0, 2]]
         elif self.angle == 180:
             coords[:, [0, 2]] = self.image_width - coords[:, [2, 0]]
             coords[:, [1, 3]] = self.image_height - coords[:, [3, 1]]
         elif self.angle == 270:
-            self.image_width = self.image_height
             coords[:, [0, 1, 2, 3]] = coords[:, [1, 2, 3, 0]]
-            coords[:, [1, 3]] = self.image_width - coords[:, [1, 3]]
+            coords[:, [1, 3]] = self.image_height - coords[:, [1, 3]]
         return coords
 
     def clone(self) -> RotationTransform:

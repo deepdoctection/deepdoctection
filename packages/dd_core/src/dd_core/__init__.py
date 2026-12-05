@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 
 from .utils.file_utils import _LazyModule
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 _IMPORT_STRUCTURE = {
     "dataflow": [
         "DataFlowReentrantGuard",
@@ -286,6 +286,7 @@ _IMPORT_STRUCTURE = {
         "decrypt_pdf_document_from_bytes",
         "get_pdf_file_reader",
         "get_pdf_file_writer",
+        "get_pdf_page_size",
         "PDFStreamer",
         "pdf_to_np_array_poppler",
         "pdf_to_np_array_pdfmium",

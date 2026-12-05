@@ -34,7 +34,7 @@ from dd_core.utils.file_utils import get_pytorch_requirement, get_transformers_r
 from dd_core.utils.object_types import DefaultType, ObjectTypes, TypeOrStr, get_type
 from dd_core.utils.types import PathLikeOrStr, PixelValues, Requirement
 
-from .base import DetectionResult, ModelCategories, ObjectDetector
+from .base import DetectionResult, ModelCategories, ObjectDetector, get_hf_weights_kwargs
 
 with try_import() as pt_import_guard:
     import torch
@@ -271,11 +271,11 @@ class HFDetrDerivedDetector(HFDetrDerivedDetectorMixin):
             warnings.filterwarnings("ignore", message=".*copying from a non-meta parameter.*")
             if "TableTransformerForObjectDetection" in config.architectures:
                 return TableTransformerForObjectDetection.from_pretrained(
-                    pretrained_model_name_or_path=os.fspath(path_weights), config=config
+                    **get_hf_weights_kwargs(path_weights), config=config
                 )
             if "DeformableDetrForObjectDetection" in config.architectures:
                 return DeformableDetrForObjectDetection.from_pretrained(
-                    pretrained_model_name_or_path=os.fspath(path_weights), config=config
+                    **get_hf_weights_kwargs(path_weights), config=config
                 )
         raise ValueError(
             f"Model architecture {config.architectures} not eligible. Please use either "

@@ -35,6 +35,7 @@ from dd_core.datapoint.annotation import (
 from dd_core.datapoint.box import BoundingBox, local_to_global_coords, rescale_coords
 from dd_core.datapoint.image import Image
 from dd_core.mapper.maputils import MappingContextManager
+from dd_core.utils.logger import LoggingRecord, logger
 from dd_core.utils.object_types import ObjectTypes, RelationshipKey
 
 from ..extern.base import DetectionResult
@@ -216,13 +217,16 @@ class DatapointManager:
         - `image.remove_image_from_lower_hierarchy(pixel_values_only=True)`
 
     Async concurrency:
-        When `enable_async_handle=True`, the manager maintains a per-job-id registry of active datapoints
-        (`_datapoint_handle`, `_cache_anns_handle`). This makes it safe to use a single component instance
-        across concurrent async calls, each identified by a unique `job_id`. The assumption is that a given
-        `job_id` maps to exactly one document and its pages are processed sequentially within a job.
+        When `enable_async_handle=True`, the manager maintains a registry of active datapoints
+        (`_datapoint_handle`, `_cache_anns_handle`) keyed by `(job_id, page_number)`. This makes it safe to use a
+        single component instance across concurrent async calls: across different jobs as well as across the pages
+        of one job.
 
-        Use `set_datapoint(dp, job_id)` / `get_datapoint(job_id)` / `release_datapoint(job_id)` for the
-        async path. Pass `job_id` to all annotation methods that accept it to route to the correct slot.
+        Use `set_datapoint(dp, job_id)` / `get_datapoint(job_id, page_number)` /
+        `release_datapoint(job_id, page_number)` for the async path. `set_datapoint` takes the page from
+        `dp.page_number`. Pass `job_id` and `page_number` to all annotation methods that accept them to route to the
+        correct slot: an annotation method that gets `job_id` without `page_number` raises a `ValueError`. Pages
+        processed concurrently need distinct `page_number`s.
 
         When `enable_async_handle=False` (default), all behavior is identical to the original implementation.
 
@@ -254,63 +258,100 @@ class DatapointManager:
         )
         self.num_cached_datapoints = self._cache_store.max_pages
 
-        self._datapoint_handle: dict[str, Image] = {}
-        self._cache_anns_handle: dict[str, dict[str, ImageAnnotation]] = {}
+        self._datapoint_handle: dict[tuple[str, int], Image] = {}
+        self._cache_anns_handle: dict[tuple[str, int], dict[str, ImageAnnotation]] = {}
+
+    def _async_slot_key(self, job_id: str | None, page_number: int | None) -> tuple[str, int] | None:
+        """
+        Returns the slot key of the async path, or `None` for the single datapoint path.
+
+        The async path is taken when `enable_async_handle=True` and `job_id` is passed. There, `job_id` and
+        `page_number` identify the slot together.
+
+        Raises:
+            ValueError: If the async path is taken and `page_number` is None.
+        """
+        if not self.enable_async_handle or job_id is None:
+            return None
+        if page_number is None:
+            raise ValueError(f"page_number must be passed together with job_id (job_id={job_id})")
+        return job_id, page_number
 
     def set_datapoint(self, dp: Image, job_id: str) -> None:
         """
-        Register a datapoint for the given job_id in the async-safe slot.
+        Register a datapoint for the given job_id and its page number in the async-safe slot.
 
         Only used when `enable_async_handle=True`. Must be called before any annotation
-        methods are invoked with this job_id.
+        methods are invoked with this job_id and page number. The slot is keyed by `(job_id, dp.page_number)`.
+        If the slot already holds a different datapoint, a warning is logged and the slot is overwritten.
 
         Args:
             dp: The image datapoint to register.
             job_id: Unique identifier for the current processing job.
         """
-        self._datapoint_handle[job_id] = dp
-        self._cache_anns_handle[job_id] = {ann.annotation_id: ann for ann in dp.get_annotation()}
+        key = (job_id, dp.page_number)
+        current_dp = self._datapoint_handle.get(key)
+        if current_dp is not None and current_dp.image_id != dp.image_id:
+            logger.warning(
+                LoggingRecord(
+                    f"Slot for job_id={job_id}, page_number={dp.page_number} already holds a different datapoint "
+                    "and will be overwritten. Pages processed concurrently need distinct page numbers.",
+                    {
+                        "job_id": job_id,
+                        "page_number": dp.page_number,
+                        "current_image_id": current_dp.image_id,
+                        "new_image_id": dp.image_id,
+                    },
+                )
+            )
+        self._datapoint_handle[key] = dp
+        self._cache_anns_handle[key] = {ann.annotation_id: ann for ann in dp.get_annotation()}
 
-    def get_datapoint(self, job_id: str) -> Image:
+    def get_datapoint(self, job_id: str, page_number: int) -> Image:
         """
-        Retrieve the datapoint registered for the given job_id.
+        Retrieve the datapoint registered for the given job_id and page number.
 
         Args:
             job_id: Unique identifier for the current processing job.
+            page_number: Page number of the datapoint.
 
         Returns:
             The registered image datapoint.
 
         Raises:
-            ValueError: If no datapoint has been registered for this job_id.
+            ValueError: If no datapoint has been registered for this job_id and page number.
         """
         try:
-            return self._datapoint_handle[job_id]
+            return self._datapoint_handle[(job_id, page_number)]
         except KeyError as exc:
-            raise ValueError(f"No datapoint passed for job_id={job_id}") from exc
+            raise ValueError(f"No datapoint passed for job_id={job_id}, page_number={page_number}") from exc
 
-    def release_datapoint(self, job_id: str) -> None:
+    def release_datapoint(self, job_id: str, page_number: int) -> None:
         """
-        Remove the datapoint slot for the given job_id.
+        Remove the datapoint slot for the given job_id and page number.
 
         Should be called once the datapoint leaves the component (after `maybe_cache_datapoint`)
         to free memory and avoid stale state.
 
         Args:
             job_id: Unique identifier for the current processing job.
+            page_number: Page number of the datapoint.
         """
-        self._datapoint_handle.pop(job_id, None)
-        self._cache_anns_handle.pop(job_id, None)
+        key = (job_id, page_number)
+        self._datapoint_handle.pop(key, None)
+        self._cache_anns_handle.pop(key, None)
 
-    def _resolve_datapoint(self, job_id: str | None) -> Image:
-        if self.enable_async_handle and job_id is not None:
-            return self.get_datapoint(job_id)
-        return self.datapoint
+    def _resolve_datapoint(self, job_id: str | None, page_number: int | None = None) -> Image:
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
+            return self.datapoint
+        return self.get_datapoint(*key)
 
-    def _resolve_cache_anns(self, job_id: str | None) -> dict[str, ImageAnnotation]:
-        if self.enable_async_handle and job_id is not None:
-            return self._cache_anns_handle[job_id]
-        return self._cache_anns
+    def _resolve_cache_anns(self, job_id: str | None, page_number: int | None = None) -> dict[str, ImageAnnotation]:
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
+            return self._cache_anns
+        return self._cache_anns_handle[key]
 
     def maybe_cache_datapoint(self, image: Optional[Image], job_id: str | None = None) -> None:
         """
@@ -367,23 +408,26 @@ class DatapointManager:
         """Re-sets the model_id."""
         self.model_id = model_id
 
-    def assert_datapoint_passed(self, job_id: str | None = None) -> None:
+    def assert_datapoint_passed(self, job_id: str | None = None, page_number: int | None = None) -> None:
         """
         Asserts that a datapoint is passed.
 
-        When `enable_async_handle=True` and `job_id` is provided, checks the per-job slot.
+        When `enable_async_handle=True` and `job_id` is provided, checks the slot of the job and page number.
         Otherwise falls back to the legacy flag check.
 
         Args:
             job_id: Optional job identifier used for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Raises:
             AssertionError: If a datapoint has not been passed to `DatapointManager` before creating annotations.
+            ValueError: If `enable_async_handle=True`, `job_id` is provided and `page_number` is None.
         """
-        if self.enable_async_handle and job_id is not None:
-            assert job_id in self._datapoint_handle, "Pass datapoint to DatapointManager before creating anns"
-        else:
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
             assert self.datapoint_is_passed, "Pass datapoint to  DatapointManager before creating anns"
+        else:
+            assert key in self._datapoint_handle, "Pass datapoint to DatapointManager before creating anns"
 
     def set_image_annotation(
         self,
@@ -394,6 +438,7 @@ class DatapointManager:
         detect_result_max_width: Optional[float] = None,
         detect_result_max_height: Optional[float] = None,
         job_id: str | None = None,
+        page_number: int | None = None,
     ) -> Optional[str]:
         """
         Creates an image annotation from a raw `DetectionResult` dataclass.
@@ -418,6 +463,7 @@ class DatapointManager:
             detect_result_max_height: If the detect result has a different scaling scheme from the image it refers to,
                                       pass the max height possible so coordinates can be rescaled.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `annotation_id` of the generated image annotation, or `None` if there was a context error.
@@ -426,13 +472,13 @@ class DatapointManager:
             TypeError: If `detect_result.box` is not of type list or `np.ndarray`.
             ValueError: If the parent annotation's image is None or if the annotation's image is None.
         """
-        self.assert_datapoint_passed(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
         if not isinstance(detect_result.box, (list, np.ndarray)):
             raise TypeError(
                 f"detect_result.box must be of type list or np.ndarray, but is of type {(type(detect_result.box))}"
             )
-        dp = self._resolve_datapoint(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
+        dp = self._resolve_datapoint(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
         with MappingContextManager(
             dp_name=dp.file_name, filter_level="annotation", detect_result=asdict(detect_result)
         ) as annotation_context:
@@ -505,6 +551,7 @@ class DatapointManager:
         annotation_id: str,
         score: Optional[float] = None,
         job_id: str | None = None,
+        page_number: int | None = None,
     ) -> Optional[str]:
         """
         Creates a category annotation and dumps it as a subcategory to an already created annotation.
@@ -516,13 +563,14 @@ class DatapointManager:
             annotation_id: The id of the parent annotation. Currently, this can only be an image annotation.
             score: The score to add.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `annotation_id` of the generated category annotation, or `None` if there was a context error.
         """
-        self.assert_datapoint_passed(job_id)
-        dp = self._resolve_datapoint(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
+        dp = self._resolve_datapoint(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
         with MappingContextManager(
             dp_name=dp.file_name,
             filter_level="annotation",
@@ -553,6 +601,7 @@ class DatapointManager:
         value: Union[str, list[str], ReferencePayload],
         score: Optional[float] = None,
         job_id: str | None = None,
+        page_number: int | None = None,
     ) -> Optional[str]:
         """
         Creates a container annotation and dumps it as a subcategory to an already created annotation.
@@ -565,13 +614,14 @@ class DatapointManager:
             value: The value to store.
             score: The score to add.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `annotation_id` of the generated container annotation, or None if there was a context error.
         """
-        self.assert_datapoint_passed(job_id)
-        dp = self._resolve_datapoint(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
+        dp = self._resolve_datapoint(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
         with MappingContextManager(
             dp_name=dp.file_name,
             filter_level="annotation",
@@ -601,6 +651,7 @@ class DatapointManager:
         target_annotation_id: str,
         annotation_id: str,
         job_id: str | None = None,
+        page_number: int | None = None,
     ) -> Optional[str]:
         """
         Creates a relationship annotation and dumps it to the target annotation.
@@ -610,14 +661,15 @@ class DatapointManager:
             target_annotation_id: The `annotation_id` of the parent `ImageAnnotation`.
             annotation_id: The `annotation_id` to dump the relationship to.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `annotation_id` of the parent `ImageAnnotation` for reference if the dump has been successful, or `None`
             if there was a context error.
         """
-        self.assert_datapoint_passed(job_id)
-        dp = self._resolve_datapoint(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
+        dp = self._resolve_datapoint(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
         with MappingContextManager(
             dp_name=dp.file_name,
             filter_level="annotation",
@@ -641,6 +693,7 @@ class DatapointManager:
         summary_score: Optional[float] = None,
         annotation_id: Optional[str] = None,
         job_id: str | None = None,
+        page_number: int | None = None,
     ) -> Optional[str]:
         """
         Creates a subcategory of a summary annotation.
@@ -657,13 +710,14 @@ class DatapointManager:
             summary_score: Stores the score.
             annotation_id: The id of the parent annotation. Note that the parent annotation must have `image` not None.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `annotation_id` of the generated category annotation, or None if there was a context error.
         """
-        self.assert_datapoint_passed(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
-        dp = self._resolve_datapoint(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
+        dp = self._resolve_datapoint(job_id, page_number)
         if annotation_id is not None:
             image = cache_anns[annotation_id].image
         else:
@@ -704,53 +758,65 @@ class DatapointManager:
             return None
         return ann.annotation_id
 
-    def remove_annotations(self, annotation_ids: Sequence[str], job_id: str | None = None) -> None:
+    def remove_annotations(
+        self, annotation_ids: Sequence[str], job_id: str | None = None, page_number: int | None = None
+    ) -> None:
         """
         Removes the annotation by the given `annotation_id`.
 
         Args:
             annotation_ids: The `annotation_id` to remove.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
         """
-        self.assert_datapoint_passed(job_id)
-        dp = self._resolve_datapoint(job_id)
-        cache_anns = self._resolve_cache_anns(job_id)
+        self.assert_datapoint_passed(job_id, page_number)
+        dp = self._resolve_datapoint(job_id, page_number)
+        cache_anns = self._resolve_cache_anns(job_id, page_number)
         dp.remove(annotation_ids)
         for ann_id in annotation_ids:
             if ann_id in cache_anns:
                 cache_anns.pop(ann_id)
 
-    def deactivate_annotation(self, annotation_id: str, job_id: str | None = None) -> None:
+    def deactivate_annotation(
+        self, annotation_id: str, job_id: str | None = None, page_number: int | None = None
+    ) -> None:
         """
         Deactivates the annotation by the given `annotation_id`.
 
         Args:
             annotation_id: The `annotation_id` to deactivate.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
         """
-        ann = self._resolve_cache_anns(job_id)[annotation_id]
+        ann = self._resolve_cache_anns(job_id, page_number)[annotation_id]
         ann.deactivate()
 
-    def get_annotation(self, annotation_id: str, job_id: str | None = None) -> ImageAnnotation:
+    def get_annotation(
+        self, annotation_id: str, job_id: str | None = None, page_number: int | None = None
+    ) -> ImageAnnotation:
         """
         Gets a single `ImageAnnotation`.
 
         Args:
             annotation_id: The `annotation_id` of the annotation to retrieve.
             job_id: Optional job identifier for async routing.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             The `ImageAnnotation` corresponding to the given `annotation_id`.
         """
-        return self._resolve_cache_anns(job_id)[annotation_id]
+        return self._resolve_cache_anns(job_id, page_number)[annotation_id]
 
-    def get_cached_datapoints(self, last_k: int, job_id: str | None = None) -> tuple[Image, ...]:
+    def get_cached_datapoints(
+        self, last_k: int, job_id: str | None = None, page_number: int | None = None
+    ) -> tuple[Image, ...]:
         """
         Returns a snapshot of the last `last_k` cached datapoints without removing them.
 
         Args:
             last_k: Number of most recently cached datapoints to return. Must be >= 0.
             job_id: Optional job identifier to retrieve from the correct cache slot.
+            page_number: Page number of the datapoint. Required for async routing when `job_id` is provided.
 
         Returns:
             A tuple containing up to the last `last_k` cached `Image` objects, ordered from older -> newer.
@@ -760,5 +826,5 @@ class DatapointManager:
             raise ValueError("last_k must be >= 0")
         if last_k == 0:
             return tuple()
-        doc_id = self._resolve_datapoint(job_id).document_id
+        doc_id = self._resolve_datapoint(job_id, page_number).document_id
         return self._cache_store.get_datapoints(document_id=doc_id, last_d=last_k, job_id=job_id)

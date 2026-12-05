@@ -21,6 +21,7 @@ Pdf processing tools
 
 from __future__ import annotations
 
+import math
 import os
 import platform
 import subprocess
@@ -64,6 +65,7 @@ __all__ = [
     "decrypt_pdf_document_from_bytes",
     "get_pdf_file_reader",
     "get_pdf_file_writer",
+    "get_pdf_page_size",
     "PDFStreamer",
     "pdf_to_np_array",
     "split_pdf",
@@ -401,6 +403,38 @@ def get_pdf_file_writer() -> PdfWriter:
     if not pypdf_available():
         raise ImportError("pypdf is not installed.")
     return PdfWriter()
+
+
+def get_pdf_page_size(pdf_bytes: bytes, dpi: Optional[int] = None, page_number: int = 1) -> tuple[int, int]:
+    """
+    Size in pixels of a PDF page rendered at `dpi`, without rendering it.
+
+    The result equals the shape of `pdf_to_np_array(pdf_bytes, dpi=dpi)` with pdfium: the visible area of the page
+    (the intersection of its media box and crop box), with width and height swapped for a `/Rotate` of 90 or 270
+    degrees, scaled by `dpi / 72` and rounded up. Encrypted documents are decrypted by `get_pdf_file_reader`.
+
+    Args:
+        pdf_bytes: Bytes representing the PDF file.
+        dpi: Resolution in dots per inch. `None` means 72, i.e. the size in PDF points.
+        page_number: 1-based number of the page.
+
+    Returns:
+        The page size as `(width, height)` in pixels.
+
+    Raises:
+        ValueError: If `page_number` is not a page of the document.
+    """
+    reader = get_pdf_file_reader(pdf_bytes)
+    if not 1 <= page_number <= len(reader.pages):
+        raise ValueError(f"page_number must be between 1 and {len(reader.pages)}, but is {page_number}")
+    page = reader.pages[page_number - 1]
+    media_box, crop_box = page.mediabox, page.cropbox
+    width = float(min(media_box.right, crop_box.right) - max(media_box.left, crop_box.left))
+    height = float(min(media_box.top, crop_box.top) - max(media_box.bottom, crop_box.bottom))
+    if page.rotation % 180 == 90:
+        width, height = height, width
+    scale = (dpi if dpi is not None else 72) / 72
+    return math.ceil(width * scale), math.ceil(height * scale)
 
 
 class PDFStreamer:

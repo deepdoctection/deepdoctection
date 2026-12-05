@@ -24,9 +24,11 @@ image transformations.
 
 """
 
+import os
 from types import MappingProxyType
 
 import numpy as np
+import pytest
 
 from dd_core.utils.object_types import get_type
 from deepdoctection.extern.base import (
@@ -35,6 +37,7 @@ from deepdoctection.extern.base import (
     DeterministicImageTransformer,
     ModelCategories,
     NerModelCategories,
+    get_hf_weights_kwargs,
 )
 
 
@@ -186,3 +189,26 @@ def test_predict(transformer: DeterministicImageTransformer) -> None:
     img = np.zeros((10, 10, 3))
     dr = transformer.predict(img)  # type: ignore
     assert dr.angle == 90
+
+
+@pytest.mark.parametrize(
+    "file_name,expected_use_safetensors",
+    [("model.safetensors", True), ("pytorch_model.bin", False)],
+)
+def test_get_hf_weights_kwargs_standard_file_names(file_name: str, expected_use_safetensors: bool) -> None:
+    """standard weights file names are passed as their directory together with use_safetensors"""
+    path_weights = os.path.join("weights", "org", "model", file_name)
+
+    kwargs = get_hf_weights_kwargs(path_weights)
+
+    assert kwargs == {
+        "pretrained_model_name_or_path": os.path.join("weights", "org", "model"),
+        "use_safetensors": expected_use_safetensors,
+    }
+
+
+def test_get_hf_weights_kwargs_other_file_name() -> None:
+    """other weights file names are passed unchanged"""
+    path_weights = os.path.join("weights", "org", "model", "checkpoint_final.safetensors")
+
+    assert get_hf_weights_kwargs(path_weights) == {"pretrained_model_name_or_path": path_weights}

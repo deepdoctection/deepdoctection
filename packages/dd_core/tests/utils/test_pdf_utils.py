@@ -19,6 +19,7 @@
 Testing the module utils.pdf_utils
 """
 
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from dd_core.utils import file_utils as fu
 from dd_core.utils.pdf_utils import (
     PDFStreamer,
     get_pdf_file_reader,
+    get_pdf_page_size,
     load_bytes_from_pdf_file,
     pdf_to_np_array_pdfmium,
     pdf_to_np_array_poppler,
@@ -120,3 +122,73 @@ class TestLoadBytesFromPdfFile:
         pdf_bytes = load_bytes_from_pdf_file(pdf_file_path_two_pages, page_number=page_number)
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 0
+
+
+def _pdf(
+    width: float, height: float, crop_box: tuple[float, float, float, float] | None = None, rotate: int = 0
+) -> bytes:
+    from pypdf import PdfWriter  # pylint: disable=C0415
+    from pypdf.generic import RectangleObject  # pylint: disable=C0415
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=width, height=height)
+    if crop_box is not None:
+        page.cropbox = RectangleObject(crop_box)
+    if rotate:
+        page.rotate(rotate)
+    buffer = BytesIO()
+    writer.write(buffer)
+    return buffer.getvalue()
+
+
+class TestGetPdfPageSize:
+    """Test get_pdf_page_size"""
+
+    @staticmethod
+    @pytest.mark.skipif(
+        not (fu.pypdf_available() and fu.pypdfium2_available()), reason="pypdf or pypdfium2 is not installed"
+    )
+    @pytest.mark.parametrize(
+        "width,height,crop_box,rotate",
+        [
+            (595.3, 841.9, None, 0),
+            (600, 800, (50, 60, 450, 700), 0),
+            (595.3, 841.9, None, 90),
+            (600, 800, (10, 20, 410, 520), 270),
+            (600, 800, None, 180),
+            (600, 800, (-50, -50, 700, 900), 0),
+        ],
+    )
+    @pytest.mark.parametrize("dpi", [72, 150, 300])
+    def test_get_pdf_page_size_matches_pdfium_render(
+        width: float,
+        height: float,
+        crop_box: tuple[float, float, float, float] | None,
+        rotate: int,
+        dpi: int,
+    ) -> None:
+        """Size equals the shape pdfium renders, for crop boxes, rotations and fractional page sizes"""
+        pdf_bytes = _pdf(width, height, crop_box, rotate)
+        np_array = pdf_to_np_array_pdfmium(pdf_bytes, dpi=dpi)
+        assert get_pdf_page_size(pdf_bytes, dpi=dpi) == (np_array.shape[1], np_array.shape[0])
+
+    @staticmethod
+    @pytest.mark.skipif(not fu.pypdf_available(), reason="Pypdf is not installed")
+    def test_get_pdf_page_size_default_dpi_and_page_number(pdf_bytes: bytes) -> None:
+        """dpi=None returns the size in points, and page_number selects the page"""
+        assert get_pdf_page_size(_pdf(600, 800)) == (600, 800)
+        assert get_pdf_page_size(pdf_bytes, page_number=2) == get_pdf_page_size(pdf_bytes, dpi=72, page_number=2)
+        with pytest.raises(ValueError, match="page_number"):
+            get_pdf_page_size(pdf_bytes, page_number=3)
+
+    @staticmethod
+    @pytest.mark.skipif(not fu.pypdf_available(), reason="Pypdf is not installed")
+    def test_get_pdf_page_size_encrypted() -> None:
+        """Encrypted documents that open without a password work"""
+        from pypdf import PdfReader, PdfWriter  # pylint: disable=C0415
+
+        writer = PdfWriter(clone_from=PdfReader(BytesIO(_pdf(600, 800))))
+        writer.encrypt(user_password="", owner_password="owner", algorithm="RC4-128")
+        buffer = BytesIO()
+        writer.write(buffer)
+        assert get_pdf_page_size(buffer.getvalue(), dpi=144) == (1200, 1600)
