@@ -424,17 +424,15 @@ def test_async_slot_jobs_do_not_share_page() -> None:
 
 
 def test_async_slot_missing_page_number_raises() -> None:
-    """passing job_id without page_number raises ValueError"""
+    """passing job_id without page_number to an annotation method raises ValueError"""
     mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
     mgr.set_datapoint(_page(1), "job")
 
-    with pytest.raises(ValueError, match="page_number is required"):
-        mgr.get_datapoint("job")
-    with pytest.raises(ValueError, match="page_number is required"):
-        mgr.release_datapoint("job")
-    with pytest.raises(ValueError, match="page_number is required"):
+    with pytest.raises(ValueError, match="page_number must be passed together with job_id"):
+        mgr.assert_datapoint_passed("job")
+    with pytest.raises(ValueError, match="page_number must be passed together with job_id"):
         mgr.set_image_annotation(_detection_result([10, 10, 30, 30]), job_id="job")
-    with pytest.raises(ValueError, match="page_number is required"):
+    with pytest.raises(ValueError, match="page_number must be passed together with job_id"):
         mgr.get_annotation("any", job_id="job")
 
 

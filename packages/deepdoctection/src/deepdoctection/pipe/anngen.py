@@ -225,8 +225,8 @@ class DatapointManager:
         Use `set_datapoint(dp, job_id)` / `get_datapoint(job_id, page_number)` /
         `release_datapoint(job_id, page_number)` for the async path. `set_datapoint` takes the page from
         `dp.page_number`. Pass `job_id` and `page_number` to all annotation methods that accept them to route to the
-        correct slot. Every call that passes `job_id` must also pass `page_number`, otherwise a `ValueError` is
-        raised. Pages processed concurrently need distinct `page_number`s.
+        correct slot: an annotation method that gets `job_id` without `page_number` raises a `ValueError`. Pages
+        processed concurrently need distinct `page_number`s.
 
         When `enable_async_handle=False` (default), all behavior is identical to the original implementation.
 
@@ -261,10 +261,20 @@ class DatapointManager:
         self._datapoint_handle: dict[tuple[str, int], Image] = {}
         self._cache_anns_handle: dict[tuple[str, int], dict[str, ImageAnnotation]] = {}
 
-    @staticmethod
-    def _slot_key(job_id: str, page_number: int | None) -> tuple[str, int]:
+    def _async_slot_key(self, job_id: str | None, page_number: int | None) -> tuple[str, int] | None:
+        """
+        Returns the slot key of the async path, or `None` for the single datapoint path.
+
+        The async path is taken when `enable_async_handle=True` and `job_id` is passed. There, `job_id` and
+        `page_number` identify the slot together.
+
+        Raises:
+            ValueError: If the async path is taken and `page_number` is None.
+        """
+        if not self.enable_async_handle or job_id is None:
+            return None
         if page_number is None:
-            raise ValueError(f"page_number is required when job_id is passed (job_id={job_id})")
+            raise ValueError(f"page_number must be passed together with job_id (job_id={job_id})")
         return job_id, page_number
 
     def set_datapoint(self, dp: Image, job_id: str) -> None:
@@ -297,7 +307,7 @@ class DatapointManager:
         self._datapoint_handle[key] = dp
         self._cache_anns_handle[key] = {ann.annotation_id: ann for ann in dp.get_annotation()}
 
-    def get_datapoint(self, job_id: str, page_number: int | None = None) -> Image:
+    def get_datapoint(self, job_id: str, page_number: int) -> Image:
         """
         Retrieve the datapoint registered for the given job_id and page number.
 
@@ -309,16 +319,14 @@ class DatapointManager:
             The registered image datapoint.
 
         Raises:
-            ValueError: If `page_number` is None or if no datapoint has been registered for this job_id and page
-                number.
+            ValueError: If no datapoint has been registered for this job_id and page number.
         """
-        key = self._slot_key(job_id, page_number)
         try:
-            return self._datapoint_handle[key]
+            return self._datapoint_handle[(job_id, page_number)]
         except KeyError as exc:
             raise ValueError(f"No datapoint passed for job_id={job_id}, page_number={page_number}") from exc
 
-    def release_datapoint(self, job_id: str, page_number: int | None = None) -> None:
+    def release_datapoint(self, job_id: str, page_number: int) -> None:
         """
         Remove the datapoint slot for the given job_id and page number.
 
@@ -328,23 +336,22 @@ class DatapointManager:
         Args:
             job_id: Unique identifier for the current processing job.
             page_number: Page number of the datapoint.
-
-        Raises:
-            ValueError: If `page_number` is None.
         """
-        key = self._slot_key(job_id, page_number)
+        key = (job_id, page_number)
         self._datapoint_handle.pop(key, None)
         self._cache_anns_handle.pop(key, None)
 
     def _resolve_datapoint(self, job_id: str | None, page_number: int | None = None) -> Image:
-        if self.enable_async_handle and job_id is not None:
-            return self.get_datapoint(job_id, page_number)
-        return self.datapoint
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
+            return self.datapoint
+        return self.get_datapoint(*key)
 
     def _resolve_cache_anns(self, job_id: str | None, page_number: int | None = None) -> dict[str, ImageAnnotation]:
-        if self.enable_async_handle and job_id is not None:
-            return self._cache_anns_handle[self._slot_key(job_id, page_number)]
-        return self._cache_anns
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
+            return self._cache_anns
+        return self._cache_anns_handle[key]
 
     def maybe_cache_datapoint(self, image: Optional[Image], job_id: str | None = None) -> None:
         """
@@ -416,12 +423,11 @@ class DatapointManager:
             AssertionError: If a datapoint has not been passed to `DatapointManager` before creating annotations.
             ValueError: If `enable_async_handle=True`, `job_id` is provided and `page_number` is None.
         """
-        if self.enable_async_handle and job_id is not None:
-            assert (
-                self._slot_key(job_id, page_number) in self._datapoint_handle
-            ), "Pass datapoint to DatapointManager before creating anns"
-        else:
+        key = self._async_slot_key(job_id, page_number)
+        if key is None:
             assert self.datapoint_is_passed, "Pass datapoint to  DatapointManager before creating anns"
+        else:
+            assert key in self._datapoint_handle, "Pass datapoint to DatapointManager before creating anns"
 
     def set_image_annotation(
         self,
