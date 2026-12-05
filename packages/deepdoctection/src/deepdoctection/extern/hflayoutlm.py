@@ -42,6 +42,7 @@ from .base import (
     NerModelCategories,
     SequenceClassResult,
     TokenClassResult,
+    get_hf_weights_kwargs,
 )
 
 with try_import() as pt_import_guard:
@@ -404,9 +405,7 @@ class HFLayoutLmTokenClassifier(HFLayoutLmTokenClassifierBase):
             `nn.Module`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMForTokenClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -525,9 +524,7 @@ class HFLayoutLmv2TokenClassifier(HFLayoutLmTokenClassifierBase):
         :return: 'nn.Module'
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMv2ForTokenClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMv2ForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -647,9 +644,7 @@ class HFLayoutLmv3TokenClassifier(HFLayoutLmTokenClassifierBase):
         :return: 'nn.Module'
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMv3ForTokenClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMv3ForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -820,9 +815,7 @@ class HFLayoutLmSequenceClassifier(HFLayoutLmSequenceClassifierBase):
             'nn.Module'
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMForSequenceClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -930,9 +923,7 @@ class HFLayoutLmv2SequenceClassifier(HFLayoutLmSequenceClassifierBase):
             'nn.Module'
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMv2ForSequenceClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMv2ForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -1028,9 +1019,7 @@ class HFLayoutLmv3SequenceClassifier(HFLayoutLmSequenceClassifierBase):
             'nn.Module'
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return LayoutLMv3ForSequenceClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return LayoutLMv3ForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -1136,7 +1125,7 @@ class HFLiltTokenClassifier(HFLayoutLmTokenClassifierBase):
             `nn.Module`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=path_config_json)
-        return LiltForTokenClassification.from_pretrained(pretrained_model_name_or_path=path_weights, config=config)
+        return LiltForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -1216,7 +1205,7 @@ class HFLiltSequenceClassifier(HFLayoutLmSequenceClassifierBase):
             `nn.Module`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=path_config_json)
-        return LiltForSequenceClassification.from_pretrained(pretrained_model_name_or_path=path_weights, config=config)
+        return LiltForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None

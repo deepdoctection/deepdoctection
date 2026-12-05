@@ -22,8 +22,10 @@ Base classes for unifying external predictors
 
 from __future__ import annotations
 
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Optional, Sequence, Union, overload
 
@@ -41,11 +43,40 @@ from dd_core.utils.object_types import (
     token_class_with_tag_to_token_class_and_tag,
 )
 from dd_core.utils.transform import BaseTransform
-from dd_core.utils.types import JsonDict, PixelValues, Requirement
+from dd_core.utils.types import JsonDict, PathLikeOrStr, PixelValues, Requirement
 
 if TYPE_CHECKING:
     with try_import() as import_guard:
         import torch
+
+
+def get_hf_weights_kwargs(path_weights: PathLikeOrStr) -> dict[str, Any]:
+    """
+    Arguments for a transformers `from_pretrained` call that load exactly the weights file `path_weights`.
+
+    `from_pretrained` is meant to be given a directory. A file path loads as well, but fails as soon as `peft` is
+    installed: transformers then looks for an adapter config and takes any path that is not a directory for a
+    Hugging Face Hub repo id, which an absolute path is not. For the standard file names `model.safetensors` and
+    `pytorch_model.bin`, the directory of the file is therefore passed, together with `use_safetensors`, so that
+    exactly this file is loaded. Other file names are passed unchanged.
+
+    Example:
+        ```python
+        model = LayoutLMForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
+        ```
+
+    Args:
+        path_weights: Path to the weights file.
+
+    Returns:
+        `pretrained_model_name_or_path` and, for the standard file names, `use_safetensors`.
+    """
+    path = Path(path_weights)
+    if path.name == "model.safetensors":
+        return {"pretrained_model_name_or_path": os.fspath(path.parent), "use_safetensors": True}
+    if path.name == "pytorch_model.bin":
+        return {"pretrained_model_name_or_path": os.fspath(path.parent), "use_safetensors": False}
+    return {"pretrained_model_name_or_path": os.fspath(path)}
 
 
 @dataclass

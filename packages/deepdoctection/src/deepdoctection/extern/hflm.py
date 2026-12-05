@@ -43,6 +43,7 @@ from .base import (
     NerModelCategories,
     SequenceClassResult,
     TokenClassResult,
+    get_hf_weights_kwargs,
 )
 
 with try_import() as pt_import_guard:
@@ -337,9 +338,7 @@ class HFLmTokenClassifier(HFLmTokenClassifierBase):
             `nn.Module`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return AutoModelForTokenClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return AutoModelForTokenClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clear_model(self) -> None:
         self.model = None
@@ -504,9 +503,7 @@ class HFLmSequenceClassifier(HFLmSequenceClassifierBase):
             `XLMRobertaForSequenceClassification`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return AutoModelForSequenceClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return AutoModelForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     @staticmethod
     def default_kwargs_for_image_to_features_mapping() -> JsonDict:
@@ -612,9 +609,7 @@ class HFLmLanguageDetector(LanguageDetector):
             `XLMRobertaForSequenceClassification`
         """
         config = AutoConfig.from_pretrained(pretrained_model_name_or_path=os.fspath(path_config_json))
-        return AutoModelForSequenceClassification.from_pretrained(
-            pretrained_model_name_or_path=os.fspath(path_weights), config=config
-        )
+        return AutoModelForSequenceClassification.from_pretrained(**get_hf_weights_kwargs(path_weights), config=config)
 
     def clone(self) -> HFLmLanguageDetector:
         return self.__class__(self.path_config, self.path_weights, self.categories.get_categories(), self.device)
