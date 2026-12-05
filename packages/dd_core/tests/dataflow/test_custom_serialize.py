@@ -170,6 +170,27 @@ def test_serializer_files_load(temp_dir: str) -> None:
         assert file_path.endswith(".pdf")
 
 
+def test_serializer_files_load_shuffle_with_max_datapoints(temp_dir: str) -> None:
+    """
+    Test SerializerFiles shuffles the files when max_datapoints is set as well
+    """
+    # Arrange - create test files
+    test_dir = Path(temp_dir)
+    for idx in range(20):
+        (test_dir / f"file{idx:02d}.pdf").touch()
+    sorted_files = sorted(str(test_dir / f"file{idx:02d}.pdf") for idx in range(20))
+
+    # Act
+    df = SerializerFiles.load(test_dir, file_type=".pdf", max_datapoints=5, shuffle=True)
+    result: list[str] = stu.collect_datapoint_from_dataflow(df)
+
+    # Assert
+    assert isinstance(df, CustomDataFromList)
+    assert df.shuffle
+    assert len(result) == 5
+    assert set(result) <= set(sorted_files)
+
+
 def test_coco_parser_loads_annotations(coco_file_path: Path) -> None:
     """
     Test CocoParser loads and indexes COCO annotations correctly

@@ -26,6 +26,8 @@ dataflows for images and pages. Tests validate output structure, type consistenc
 and the number of resulting datapoints.
 """
 
+import shutil
+from pathlib import Path
 
 import pytest
 
@@ -61,6 +63,29 @@ def test_analyze_path_dir_png_identity_image(image_dir_and_file: tuple[str, Path
     items: list[Image] = stu.collect_datapoint_from_dataflow(df)
     assert len(items) == 1
     assert all(isinstance(img, Image) for img in items)
+
+
+def test_analyze_path_dir_respects_max_datapoints(
+    image_dir_and_file: tuple[str, PathLikeOrStr], tmp_path: Path
+) -> None:
+    """test analyze dir path stops after max_datapoints images"""
+    _, img_path = image_dir_and_file
+    for idx in range(3):
+        shutil.copy(img_path, tmp_path / f"sample_image_{idx}.png")
+    identity_pipe = DoctectionPipe(pipeline_component_list=[])
+    df = identity_pipe.analyze(path=tmp_path, file_type=".png", output="image", max_datapoints=2)
+    items: list[Image] = stu.collect_datapoint_from_dataflow(df)
+    assert len(items) == 2
+
+
+def test_analyze_pdf_bytes_respects_max_datapoints(pdf_path: PathLikeOrStr) -> None:
+    """test analyze pdf bytes stops after max_datapoints pages"""
+    with open(pdf_path, "rb") as f:
+        pdf_bytes = f.read()
+    identity_pipe = DoctectionPipe(pipeline_component_list=[])
+    df = identity_pipe.analyze(path=pdf_path, bytes=pdf_bytes, output="image", max_datapoints=1)
+    items: list[Image] = stu.collect_datapoint_from_dataflow(df)
+    assert len(items) == 1
 
 
 def test_analyze_bytes_single_image(image_dir_and_file: tuple[str, PathLikeOrStr], image_bytes: bytes) -> None:

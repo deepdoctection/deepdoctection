@@ -225,13 +225,19 @@ class DoctectionPipe(Pipeline):
 
         if isinstance(b_bytes, bytes):
             df = DoctectionPipe.bytes_to_dataflow(
-                path=doc_path if path is None else path, b_bytes=b_bytes, file_type=file_type, document_id=document_id
+                path=doc_path if path is None else path,
+                b_bytes=b_bytes,
+                file_type=file_type,
+                max_datapoints=max_datapoints,
+                document_id=document_id,
             )
 
         elif isinstance(path, (str, Path)):
             if not isinstance(file_type, (str, list)):
                 raise TypeError(f"file_type must be of type string or list, but is of type {type(file_type)}")
-            df = DoctectionPipe.path_to_dataflow(path=path, file_type=file_type, shuffle=shuffle)
+            df = DoctectionPipe.path_to_dataflow(
+                path=path, file_type=file_type, max_datapoints=max_datapoints, shuffle=shuffle
+            )
         elif isinstance(doc_path, (str, Path)):
             df = DoctectionPipe.doc_to_dataflow(
                 path=doc_path,
