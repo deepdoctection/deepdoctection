@@ -304,7 +304,7 @@ class SerializerFiles:
             df_list = CacheData(df).get_cache()
             if sort:
                 df_list.sort()
-            df = CustomDataFromList(df_list, max_datapoints=max_datapoints, shuffle=False)
+            df = CustomDataFromList(df_list, max_datapoints=max_datapoints, shuffle=bool(shuffle))
         elif shuffle:
             df_list = CacheData(df).get_cache()
             df = CustomDataFromList(df_list, shuffle=shuffle)
