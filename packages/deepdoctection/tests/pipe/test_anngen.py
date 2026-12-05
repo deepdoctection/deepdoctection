@@ -26,12 +26,16 @@ categories.
 
 """
 
+import asyncio
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
 from dd_core.datapoint import ContainerAnnotation, Image
 from dd_core.utils.object_types import RelationshipKey, get_type
 from deepdoctection.extern.base import DetectionResult
+from deepdoctection.pipe import anngen
 from deepdoctection.pipe.anngen import DatapointManager
 
 
@@ -356,3 +360,108 @@ def test_get_cached_datapoints_negative_raises_and_does_not_mutate() -> None:
         mgr.get_cached_datapoints(-1)
 
     assert list(mgr._cache_store._pages.values()) == before  # type: ignore
+
+
+def _page(page_number: int, file_name: str | None = None) -> Image:
+    dp = Image(file_name=file_name or f"page_{page_number}.png", location="/doc.pdf", page_number=page_number)
+    dp.image = np.zeros((100, 100, 3), dtype=np.uint8)
+    return dp
+
+
+def test_async_slot_concurrent_pages_of_one_job() -> None:
+    """two pages of one job served concurrently on one manager keep their own annotations"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    pages = {1: _page(1), 2: _page(2)}
+
+    async def serve(dp: Image) -> str | None:
+        mgr.set_datapoint(dp, "job")
+        await asyncio.sleep(0)
+        ann_id = mgr.set_image_annotation(_detection_result([10, 10, 30, 30]), job_id="job", page_number=dp.page_number)
+        await asyncio.sleep(0)
+        assert mgr.get_datapoint("job", page_number=dp.page_number) is dp
+        mgr.release_datapoint("job", page_number=dp.page_number)
+        return ann_id
+
+    async def run() -> tuple[str | None, str | None]:
+        return await asyncio.gather(serve(pages[1]), serve(pages[2]))
+
+    ann_ids = asyncio.run(run())
+
+    for page_number, ann_id in zip((1, 2), ann_ids):
+        assert ann_id is not None
+        assert [ann.annotation_id for ann in pages[page_number].get_annotation()] == [ann_id]
+    assert not mgr._datapoint_handle  # noqa: SLF001
+    assert not mgr._cache_anns_handle  # noqa: SLF001
+
+
+def test_async_slot_release_keeps_other_page_of_job() -> None:
+    """releasing one page leaves the slot of another page of the same job in place"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    page_1, page_2 = _page(1), _page(2)
+    mgr.set_datapoint(page_1, "job")
+    mgr.set_datapoint(page_2, "job")
+
+    mgr.release_datapoint("job", page_number=1)
+
+    assert mgr.get_datapoint("job", page_number=2) is page_2
+    with pytest.raises(ValueError, match="No datapoint passed"):
+        mgr.get_datapoint("job", page_number=1)
+
+
+def test_async_slot_jobs_do_not_share_page() -> None:
+    """two jobs at the same page number do not share a slot"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    dp_a, dp_b = _page(1, "a.png"), _page(1, "b.png")
+    mgr.set_datapoint(dp_a, "job_a")
+    mgr.set_datapoint(dp_b, "job_b")
+
+    ann_id = mgr.set_image_annotation(_detection_result([10, 10, 30, 30]), job_id="job_a", page_number=1)
+
+    assert mgr.get_datapoint("job_a", page_number=1) is dp_a
+    assert mgr.get_datapoint("job_b", page_number=1) is dp_b
+    assert [ann.annotation_id for ann in dp_a.get_annotation()] == [ann_id]
+    assert not dp_b.get_annotation()
+
+
+def test_async_slot_missing_page_number_raises() -> None:
+    """passing job_id without page_number raises ValueError"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    mgr.set_datapoint(_page(1), "job")
+
+    with pytest.raises(ValueError, match="page_number is required"):
+        mgr.get_datapoint("job")
+    with pytest.raises(ValueError, match="page_number is required"):
+        mgr.release_datapoint("job")
+    with pytest.raises(ValueError, match="page_number is required"):
+        mgr.set_image_annotation(_detection_result([10, 10, 30, 30]), job_id="job")
+    with pytest.raises(ValueError, match="page_number is required"):
+        mgr.get_annotation("any", job_id="job")
+
+
+def test_async_slot_not_set_raises() -> None:
+    """a slot that was never set raises as before"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    mgr.set_datapoint(_page(1), "job")
+
+    with pytest.raises(ValueError, match="No datapoint passed"):
+        mgr.get_datapoint("job", page_number=2)
+    with pytest.raises(AssertionError, match="Pass datapoint"):
+        mgr.assert_datapoint_passed("job", page_number=2)
+    with pytest.raises(AssertionError, match="Pass datapoint"):
+        mgr.set_image_annotation(_detection_result([10, 10, 30, 30]), job_id="other_job", page_number=1)
+
+
+def test_async_slot_warns_when_taken_by_different_datapoint() -> None:
+    """set_datapoint warns when the slot holds a different datapoint, not when the same one is set again"""
+    mgr = DatapointManager(service_id="svc", model_id="m", enable_async_handle=True)
+    first, second = _page(1, "first.png"), _page(1, "second.png")
+
+    with patch.object(anngen.logger, "warning") as warning:
+        mgr.set_datapoint(first, "job")
+        mgr.set_datapoint(first, "job")
+        warning.assert_not_called()
+
+        mgr.set_datapoint(second, "job")
+        warning.assert_called_once()
+
+    assert mgr.get_datapoint("job", page_number=1) is second
