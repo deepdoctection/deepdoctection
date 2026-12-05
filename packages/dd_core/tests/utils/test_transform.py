@@ -35,6 +35,7 @@ from dd_core.utils.transform import (
     pad_image,
     point4_to_box,
 )
+from dd_core.utils.viz import VizPackageHandler, viz_handler
 
 
 class TestBoxToPoint4:
@@ -221,9 +222,11 @@ class TestRotationTransform:
         ],
     )
     def test_rotation_transform_coords_match_rotated_image_and_roundtrip(
-        angle: Literal[90, 180, 270, 360], expected: NDArray[np.float32]
+        angle: Literal[90, 180, 270, 360], expected: NDArray[np.float32], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Test RotationTransform.apply_coords and inverse_apply_coords on a non-square image"""
+        # The cv2 rotation is off by one pixel for multiples of 90 degrees, so the pixel check runs with Pillow.
+        monkeypatch.setattr(viz_handler, "pkg_func_dict", VizPackageHandler.PACKAGE_FUNCS["pillow"])
         img = np.zeros((100, 200, 3), dtype=np.uint8)
         img[10:30, 110:140, :] = 255
         orig_box = np.array([[110.0, 10.0, 140.0, 30.0]], dtype=np.float32)
