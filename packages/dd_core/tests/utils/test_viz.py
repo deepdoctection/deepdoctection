@@ -32,7 +32,13 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image, UnidentifiedImageError
 
+from dd_core.utils.file_utils import opencv_available
 from dd_core.utils.viz import VizPackageHandler, viz_handler
+
+BACKENDS = [
+    pytest.param("cv2", marks=pytest.mark.skipif(not opencv_available(), reason="OpenCV is not installed")),
+    "pillow",
+]
 
 
 class TestVizHandlerReadWrite:
@@ -62,7 +68,7 @@ class TestVizHandlerEncode:
         assert len(result) > 0
 
     @staticmethod
-    @pytest.mark.parametrize("backend", ["cv2", "pillow"])
+    @pytest.mark.parametrize("backend", BACKENDS)
     def test_encode_png_and_jpeg(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
         """Default encoding is PNG, image_format="jpeg" gives smaller JPEG bytes that decode to the same shape"""
         handler = _handler(monkeypatch, backend)
@@ -207,7 +213,7 @@ class TestVizHandlerResize:
         assert result.shape[:2] == (height, width)
 
     @staticmethod
-    @pytest.mark.parametrize("backend", ["cv2", "pillow"])
+    @pytest.mark.parametrize("backend", BACKENDS)
     def test_resize_area(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
         """AREA works with both backends and keeps the color of a constant image when downscaling"""
         handler = _handler(monkeypatch, backend)
