@@ -286,6 +286,7 @@ _IMPORT_STRUCTURE = {
         "decrypt_pdf_document_from_bytes",
         "get_pdf_file_reader",
         "get_pdf_file_writer",
+        "get_pdf_page_size",
         "PDFStreamer",
         "pdf_to_np_array_poppler",
         "pdf_to_np_array_pdfmium",

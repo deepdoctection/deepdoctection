@@ -99,6 +99,11 @@ class TestResizeTransform:
         assert result.shape[:2] == (new_h, new_w)
 
     @staticmethod
+    def test_resize_transform_area_maps_to_torch_area() -> None:
+        """Test ResizeTransform maps the backend-neutral AREA to torch area"""
+        assert ResizeTransform(100, 150, 50, 75, "AREA").torch_interp == "area"
+
+    @staticmethod
     @pytest.mark.parametrize("h,w,new_h,new_w", [(100, 150, 50, 75)])
     def test_resize_transform_apply_coords(coords: NDArray[np.float32], h: int, w: int, new_h: int, new_w: int) -> None:
         """Test ResizeTransform.apply_coords"""

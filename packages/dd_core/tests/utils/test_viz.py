@@ -20,14 +20,17 @@ Testing the module utils.viz
 """
 
 import base64
+import struct
+import zlib
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from dd_core.utils.viz import VizPackageHandler, viz_handler
 
@@ -57,6 +60,72 @@ class TestVizHandlerEncode:
         result = viz_handler.encode(np_image)
         assert isinstance(result, bytes)
         assert len(result) > 0
+
+    @staticmethod
+    @pytest.mark.parametrize("backend", ["cv2", "pillow"])
+    def test_encode_png_and_jpeg(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+        """Default encoding is PNG, image_format="jpeg" gives smaller JPEG bytes that decode to the same shape"""
+        handler = _handler(monkeypatch, backend)
+        noisy_image = np.random.default_rng(0).integers(0, 256, size=(120, 160, 3), dtype=np.uint8)
+
+        png_bytes = handler.encode(noisy_image)
+        jpeg_bytes = handler.encode(noisy_image, image_format="jpeg")
+        jpeg_bytes_low = handler.encode(noisy_image, image_format="jpeg", quality=20)
+
+        assert png_bytes.startswith(b"\x89PNG")
+        assert jpeg_bytes.startswith(b"\xff\xd8")
+        assert len(jpeg_bytes) < len(png_bytes)
+        assert len(jpeg_bytes_low) < len(jpeg_bytes)
+        assert handler.convert_bytes_to_np(jpeg_bytes).shape == noisy_image.shape
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "kwargs,match",
+        [({"image_format": "gif"}, "image_format"), ({"quality": 0}, "quality"), ({"quality": 101}, "quality")],
+    )
+    def test_encode_invalid_arguments(np_image: NDArray[np.uint8], kwargs: dict[str, Any], match: str) -> None:
+        """Invalid image_format or quality raises ValueError"""
+        with pytest.raises(ValueError, match=match):
+            viz_handler.encode(np_image, **kwargs)
+
+
+def _handler(monkeypatch: pytest.MonkeyPatch, backend: str) -> VizPackageHandler:
+    monkeypatch.setenv("USE_DD_OPENCV", str(backend == "cv2"))
+    monkeypatch.setenv("USE_DD_PILLOW", str(backend == "pillow"))
+    return VizPackageHandler()
+
+
+def _png_header(width: int, height: int) -> bytes:
+    """PNG signature, IHDR and the start of an IDAT chunk, without any pixel data"""
+
+    def chunk(chunk_type: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", zlib.crc32(chunk_type + data))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", b"\x00" * 8)
+
+
+class TestVizHandlerGetImageSize:
+    """Test VizPackageHandler get_image_size"""
+
+    @staticmethod
+    @pytest.mark.parametrize("image_format", ["png", "jpeg"])
+    def test_get_image_size(image_format: str) -> None:
+        """Returns (width, height) of encoded images"""
+        image = np.zeros((40, 70, 3), dtype=np.uint8)
+        image_bytes = viz_handler.encode(image, image_format=image_format)  # type: ignore[arg-type]
+        assert viz_handler.get_image_size(image_bytes) == (70, 40)
+
+    @staticmethod
+    def test_get_image_size_reads_header_only() -> None:
+        """Returns the size from the header of an image whose pixel data is missing"""
+        assert viz_handler.get_image_size(_png_header(3000, 2000)) == (3000, 2000)
+
+    @staticmethod
+    def test_get_image_size_raises_for_non_image() -> None:
+        """Raises for bytes that are not an image"""
+        with pytest.raises(UnidentifiedImageError):
+            viz_handler.get_image_size(b"not an image")
 
 
 class TestVizHandlerConvertNpToB64:
@@ -136,6 +205,18 @@ class TestVizHandlerResize:
 
         result = viz_handler.resize(np_image, width, height, interpolation)
         assert result.shape[:2] == (height, width)
+
+    @staticmethod
+    @pytest.mark.parametrize("backend", ["cv2", "pillow"])
+    def test_resize_area(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+        """AREA works with both backends and keeps the color of a constant image when downscaling"""
+        handler = _handler(monkeypatch, backend)
+        image = np.full((400, 600, 3), (10, 120, 230), dtype=np.uint8)
+
+        result = handler.resize(image, 60, 40, "AREA")
+
+        assert result.shape == (40, 60, 3)
+        np.testing.assert_array_equal(result, np.full((40, 60, 3), (10, 120, 230), dtype=np.uint8))
 
 
 class TestVizHandlerGetTextSize:

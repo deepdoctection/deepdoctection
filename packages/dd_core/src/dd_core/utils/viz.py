@@ -26,7 +26,7 @@ import hashlib
 import os
 import sys
 from io import BytesIO
-from typing import Any, Optional, Sequence, Tuple, Union, no_type_check
+from typing import Any, Literal, Optional, Sequence, Tuple, Union, no_type_check
 
 import numpy as np
 import numpy.typing as npt
@@ -368,30 +368,72 @@ class VizPackageHandler:
         pil_image = Image.fromarray(np.uint8(image[:, :, ::-1]))
         pil_image.save(os.fspath(path))
 
-    def encode(self, np_image: PixelValues) -> bytes:
+    def encode(self, np_image: PixelValues, image_format: Literal["png", "jpeg"] = "png", quality: int = 95) -> bytes:
         """
-        Converting an image as `np.array` into a b64 representation.
+        Encoding an image given as `np.array` into PNG or JPEG bytes.
 
         Args:
-            np_image: Image as `np.array`.
+            np_image: Image as `np.array` in BGR channel order.
+            image_format: Either `"png"` (default) or `"jpeg"`.
+            quality: JPEG quality between 1 and 100. Ignored for PNG.
 
         Returns:
-            Image as bytes.
+            The encoded image as bytes.
+
+        Raises:
+            ValueError: If `image_format` is neither `"png"` nor `"jpeg"` or if `quality` is not between 1 and 100.
         """
-        return getattr(self, self.pkg_func_dict["encode"])(np_image)
+        if image_format not in ("png", "jpeg"):
+            raise ValueError(f"image_format must be 'png' or 'jpeg', but is {image_format}")
+        if not 1 <= quality <= 100:
+            raise ValueError(f"quality must be between 1 and 100, but is {quality}")
+        return getattr(self, self.pkg_func_dict["encode"])(np_image, image_format, quality)
 
     @staticmethod
-    def _cv2_encode(np_image: PixelValues) -> bytes:
-        np_encode = cv2.imencode(".png", np_image)
+    def _cv2_encode(np_image: PixelValues, image_format: Literal["png", "jpeg"], quality: int) -> bytes:
+        if image_format == "jpeg":
+            np_encode = cv2.imencode(".jpg", np_image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        else:
+            np_encode = cv2.imencode(".png", np_image)
         b_image = np_encode[1].tobytes()
         return b_image
 
     @staticmethod
-    def _pillow_encode(np_image: PixelValues) -> bytes:
+    def _pillow_encode(np_image: PixelValues, image_format: Literal["png", "jpeg"], quality: int) -> bytes:
         buffered = BytesIO()
         pil_image = Image.fromarray(np.uint8(np_image[:, :, ::-1]))
-        pil_image.save(buffered, format="PNG")
+        if image_format == "jpeg":
+            # JPEG has no alpha channel
+            pil_image.convert("RGB").save(buffered, format="JPEG", quality=quality)
+        else:
+            pil_image.save(buffered, format="PNG")
         return buffered.getvalue()
+
+    @staticmethod
+    def get_image_size(image_bytes: bytes) -> tuple[int, int]:
+        """
+        Reading the size of an encoded image from its header, without decoding the pixels.
+
+        Uses Pillow for both backends: Pillow is a required dependency, and reading the header does not depend on
+        the backend.
+
+        Note:
+            Pillow checks the size in the header against `PIL.Image.MAX_IMAGE_PIXELS`. Above that limit it emits a
+            `DecompressionBombWarning`, and above twice that limit it raises a `DecompressionBombError` instead of
+            returning a size.
+
+        Args:
+            image_bytes: Encoded image as bytes, e.g. PNG or JPEG.
+
+        Returns:
+            The image size as `(width, height)`.
+
+        Raises:
+            PIL.UnidentifiedImageError: If the bytes cannot be identified as an image.
+            PIL.Image.DecompressionBombError: If the image exceeds twice `PIL.Image.MAX_IMAGE_PIXELS`.
+        """
+        with Image.open(BytesIO(image_bytes)) as image:
+            return image.size
 
     def convert_np_to_b64(self, image: PixelValues) -> str:
         """
@@ -468,8 +510,9 @@ class VizPackageHandler:
         Resize a given image to new width, height. Specifying an interpolation method is required. Depending on the
          chosen image library use one of the following:
 
-        PIL: NEAREST, BOX, BILINEAR, BICUBIC, VIZ (available for CV2 as well)
-        CV2: INTER_NEAREST, INTER_LINEAR, INTER_AREA, VIZ
+        PIL: NEAREST, BOX, BILINEAR, BICUBIC
+        CV2: INTER_NEAREST, INTER_LINEAR, INTER_AREA
+        Both: VIZ (bilinear), AREA (for downscaling: INTER_AREA for CV2, BOX for PIL)
 
         Args:
             image: Image as `np.array`.
@@ -489,6 +532,7 @@ class VizPackageHandler:
             "INTER_LINEAR": cv2.INTER_LINEAR,
             "INTER_AREA": cv2.INTER_AREA,
             "VIZ": cv2.INTER_LINEAR,
+            "AREA": cv2.INTER_AREA,
         }
         return cv2.resize(image, dsize=(width, height), interpolation=intpol_method_dict[interpolation]).astype(
             np.uint8
@@ -502,6 +546,7 @@ class VizPackageHandler:
             "BILINEAR": Image.Resampling.BILINEAR,
             "BICUBIC": Image.Resampling.BICUBIC,
             "VIZ": Image.Resampling.BILINEAR,
+            "AREA": Image.Resampling.BOX,
         }
         pil_image = Image.fromarray(np.uint8(image[:, :, ::-1]))
         pil_image_resized = pil_image.resize(

@@ -164,8 +164,8 @@ class ResizeTransform(BaseTransform):
             new_h: Target height.
             new_w: Target width.
             interp: Interpolation method, that depends on the image processing library. Currently, it supports
-                `NEAREST`, `BOX`, `BILINEAR`, `BICUBIC` and `VIZ` for PIL or `INTER_NEAREST`, `INTER_LINEAR`,
-                `INTER_AREA` or `VIZ` for OpenCV.
+                `NEAREST`, `BOX`, `BILINEAR` and `BICUBIC` for PIL or `INTER_NEAREST`, `INTER_LINEAR` and
+                `INTER_AREA` for OpenCV. `VIZ` (bilinear) and `AREA` (for downscaling) work with both.
         """
         self.h = h
         self.w = w
@@ -181,6 +181,7 @@ class ResizeTransform(BaseTransform):
             "INTER_LINEAR": "bilinear",
             "BICUBIC": "bicubic",
             "INTER_AREA": "area",
+            "AREA": "area",
             "VIZ": "bilinear",
         }
         self.torch_interp = interp_map.get(interp, "bilinear")
