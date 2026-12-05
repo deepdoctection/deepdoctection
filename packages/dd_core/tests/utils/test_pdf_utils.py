@@ -188,7 +188,7 @@ class TestGetPdfPageSize:
         from pypdf import PdfReader, PdfWriter  # pylint: disable=C0415
 
         writer = PdfWriter(clone_from=PdfReader(BytesIO(_pdf(600, 800))))
-        writer.encrypt(user_password="", owner_password="owner", algorithm="AES-256")
+        writer.encrypt(user_password="", owner_password="owner", algorithm="RC4-128")
         buffer = BytesIO()
         writer.write(buffer)
         assert get_pdf_page_size(buffer.getvalue(), dpi=144) == (1200, 1600)
