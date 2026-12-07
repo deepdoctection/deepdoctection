@@ -38,8 +38,16 @@ from .base import MetricBase
 from .registry import metric_registry
 
 with try_import() as ap_import_guard:
-    from apted import APTED, Config  # type: ignore
-    from apted.helpers import Tree  # type: ignore
+    try:
+        # The same distances from compiled code; apted and distance are used when lynxteds is not installed.
+        from lynxteds.apted import APTED, Config  # type: ignore
+        from lynxteds.apted.helpers import Tree  # type: ignore
+        from rapidfuzz.distance.Levenshtein import distance as LEVENSHTEIN  # installed with lynxteds
+    except ImportError:
+        from apted import APTED, Config  # type: ignore
+        from apted.helpers import Tree  # type: ignore
+
+        LEVENSHTEIN = None  # type: ignore
 
 
 with try_import() as ds_import_guard:
@@ -95,7 +103,8 @@ class CustomConfig(Config):
 
     def normalized_distance(self, *sequences: Any) -> float:
         """Get distance from `0` to `1`"""
-        return float(distance.levenshtein(*sequences)) / self.maximum(*sequences)
+        levenshtein = LEVENSHTEIN if LEVENSHTEIN is not None else distance.levenshtein
+        return float(levenshtein(*sequences)) / self.maximum(*sequences)
 
     def rename(self, node1: Any, node2: Any) -> float:
         """Compares attributes of trees"""
