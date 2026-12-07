@@ -212,15 +212,18 @@ def teds_metric(gt_list: list[str], predict_list: list[str], structure_only: boo
         structure_only: If `True`, only the structure of the table is considered, but no text
 
     """
-    teds = TEDS(structure_only=structure_only)
+
+    def evaluate(inputs: tuple[str, str]) -> float:
+        # One TEDS per table: TEDS keeps the cell tokens on the object, so the two threads below must not share one.
+        return TEDS(structure_only=structure_only).evaluate(inputs)
 
     input_list = list(zip(gt_list, predict_list))
     df: DataFlow
     df = DataFromList(input_list)
     if len(input_list) >= 2:
-        df = MultiThreadMapData(df, 2, teds.evaluate, strict=True)
+        df = MultiThreadMapData(df, 2, evaluate, strict=True)
     else:
-        df = MapData(df, teds.evaluate)
+        df = MapData(df, evaluate)
     scores = []
     df.reset_state()
 
