@@ -53,6 +53,18 @@ Deepdoctection was designed and developed almost exclusively by Dr. Janis Meyer.
 Before you have an idea for a major adaptation or extension of the code base, it is 
 advisable to get in touch with him to discuss a possible implementation. 
 
+## AI-assisted pull requests
+We welcome pull requests, whether they were created by humans or by AI. Many models are a great help with finding and
+fixing bugs. For this reason, we prefer PRs that identify, address and fix specific problems over PRs that add new
+features.
+When you create a PR, please provide a short, concise summary of no more than 20 lines. We still read every PR
+ourselves and want to understand it, so please respect our time and leave out unnecessary details.
+If a PR adds an extension to deepdoctection, please open an issue to discuss it first. Extensions these days often run
+to several hundred lines of code, which makes them very time-consuming to review and assess. Here, too, please respect
+our time and take the time to discuss your idea with us first. Because of time constraints, we cannot process
+unsolicited pull requests that add extensions.
+
+
 ## Setting up the development environment
 
 
