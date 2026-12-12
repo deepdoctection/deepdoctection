@@ -37,7 +37,7 @@ __all__ = ["batched_nms", "pt_nms_image_annotations"]
 
 def batched_nms(boxes: torch.Tensor, scores: torch.Tensor, idxs: torch.Tensor, iou_threshold: float) -> torch.Tensor:
     """
-    Same as `torchvision.ops.boxes.batched_nms`, but with `float()`.
+    Same as `torchvision.ops.boxes.batched_nms`, but with both boxes and scores cast to `float32`.
 
     Args:
         boxes: A `torch.Tensor` of shape (N, 4) containing bounding boxes.
@@ -57,8 +57,8 @@ def batched_nms(boxes: torch.Tensor, scores: torch.Tensor, idxs: torch.Tensor, i
     # Note: Torchvision already has a strategy (https://github.com/pytorch/vision/issues/1311)
     # to decide whether to use coordinate trick or for loop to implement batched_nms. So we
     # just call it directly.
-    # Fp16 does not have enough range for batched NMS, so adding float().
-    return box_ops.batched_nms(boxes.float(), scores, idxs, iou_threshold)
+    # Boxes need float32 range, and torchvision requires scores to have the same dtype.
+    return box_ops.batched_nms(boxes.float(), scores.float(), idxs, iou_threshold)
 
 
 def pt_nms_image_annotations(
