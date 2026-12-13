@@ -113,6 +113,17 @@ class TestResizeTransform:
         # Check scaling is applied
         assert not np.array_equal(result, coords)
 
+    @staticmethod
+    @pytest.mark.parametrize("columns", [2, 4])
+    def test_resize_points_and_box_corners(columns: int) -> None:
+        """Apply different x and y scales to points and to both corners of each box."""
+        transform = ResizeTransform(100, 150, 200, 75, "VIZ")
+        coords = np.array([[10, 20, 60, 40], [0, 0, 150, 100]], dtype=np.float32)[:, :columns]
+        resized = np.array([[5, 40, 30, 80], [0, 0, 75, 200]], dtype=np.float32)[:, :columns]
+
+        np.testing.assert_allclose(transform.apply_coords(coords.copy()), resized)
+        np.testing.assert_allclose(transform.inverse_apply_coords(resized.copy()), coords)
+
 
 class TestInferenceResize:
     """Test InferenceResize"""
