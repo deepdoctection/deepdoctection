@@ -1974,6 +1974,7 @@ class Page:
         highest_hierarchy_only: bool = False,
         path: Optional[PathLikeOrStr] = None,
         dry: bool = False,
+        compact: bool = False,
     ) -> Optional[Union[ImageDict, str]]:
         """
         Export image as dictionary. As numpy array cannot be serialized `image` values will be converted into
@@ -1985,11 +1986,13 @@ class Page:
             path: Path to save the `.json` file to. If `None` results will be saved in the folder of the original
                   document.
             dry: Will run dry, i.e. without saving anything but returning the dict
+            compact: If `True` the compact representation (see `Image.as_dict`) is exported and the file is written
+                     without indentation. Loading the file gives back the same image.
 
         Returns:
             optional dict
         """
-        return self._base_image.save(image_to_json, highest_hierarchy_only, path, dry)
+        return self._base_image.save(image_to_json, highest_hierarchy_only, path, dry, compact)
 
     @classmethod
     @no_type_check

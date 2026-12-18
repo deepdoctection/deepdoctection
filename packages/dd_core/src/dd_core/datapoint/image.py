@@ -30,7 +30,15 @@ from typing import Any, Callable, Literal, Optional, Sequence, TypedDict, Union
 import numpy as np
 from lazy_imports import try_import
 from numpy import uint8
-from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SerializationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from ..utils.error import AnnotationError, BoundingBoxError, ImageError
 from ..utils.identifier import get_uuid, is_uuid_like
@@ -349,6 +357,8 @@ class Image(BaseModel):
         `Image(**inputs)` works when legacy code passes private keys. `_extras` is restored whenever a
         dict is present under that key (whether produced by ``as_dict()``'s persisted-only default or by
         ``as_dict(add_extras=True)``'s full dump); otherwise a fresh ``Extras`` instance is used.
+
+        The output of ``as_dict(compact=True)`` is accepted as well.
         """
         private_keys = ["_image", "_bbox", "_annotation_ids", "_summary", "_image_id", "_pdf_bytes"]
         extras_raw = data.pop("_extras", None)
@@ -367,13 +377,67 @@ class Image(BaseModel):
             if key == "_bbox" and isinstance(val, dict):
                 object.__setattr__(self, key, BoundingBox(**val))
             elif key == "_summary" and isinstance(val, dict):
-                object.__setattr__(self, key, CategoryAnnotation(**val))
+                if val:
+                    object.__setattr__(self, key, CategoryAnnotation(**val))
             else:
                 # assign even if value is None to preserve explicit input
                 object.__setattr__(self, key, val)
 
         if isinstance(extras_raw, dict):
             object.__setattr__(self, "_extras", Extras.from_dict(extras_raw))
+
+        if "_annotation_ids" not in priv:
+            # annotations passed to the constructor do not go through `dump`
+            self._annotation_ids = [
+                ann._annotation_id for ann in self.annotations if ann._annotation_id  # pylint: disable=W0212,E1133
+            ]
+        if priv.get("_summary") == {}:
+            _ = self.summary  # compact representation of a summary without content
+        for ann in self.annotations:
+            if isinstance(ann.image, dict):
+                ann.image = self._sub_image_from_dict(ann, ann.image)
+
+    def _sub_image_from_dict(self, annotation: ImageAnnotation, sub_image: dict[str, Any]) -> Image:
+        """
+        Builds the image of an annotation of this image from a `dict` that depends on this image, see
+        `_sub_image_as_dict`.
+
+        Args:
+            annotation: An annotation of this image
+            sub_image: The serialized image of the annotation
+
+        Returns:
+            The image of the annotation
+
+        Raises:
+            ImageError: If the image refers to an annotation that is not an annotation of this image
+        """
+        annotations: list[Any] = []
+        for entry in sub_image.get("annotations", []):
+            if isinstance(entry, str):
+                shared = self.get_annotation(annotation_ids=entry, ignore_inactive=False)
+                if not shared:
+                    raise ImageError(
+                        f"Image of annotation {annotation.annotation_id} refers to annotation {entry} which is "
+                        f"not an annotation of image {self.image_id}"
+                    )
+                entry = shared[0]
+            annotations.append(entry)
+
+        if "width" not in sub_image:
+            return Image(**{**sub_image, "annotations": annotations})
+
+        image = Image(
+            file_name=sub_image.get("file_name", self.file_name),
+            location=self.location,
+            external_id=annotation.annotation_id,
+            annotations=annotations,
+            **{key: sub_image[key] for key in ("page_number", "_summary") if key in sub_image},
+        )
+        image.set_width_height(sub_image["width"], sub_image["height"])
+        for image_id, bounding_box in sub_image.get("embeddings", {}).items():
+            image.set_embedding(image_id, BoundingBox(**bounding_box))
+        return image
 
     @field_validator("embeddings", mode="before")
     @classmethod
@@ -797,18 +861,37 @@ class Image(BaseModel):
         return get_uuid(self.image_id, *container_ids)
 
     @model_serializer(mode="wrap")
-    def _serialize(self, handler: Callable[[Any], Any]) -> Any:
+    def _serialize(self, handler: Callable[[Any], Any], info: SerializationInfo) -> Any:  # type: ignore[type-arg]
         """
         Use Pydantic core serializer as base, then inject legacy/private-derived keys.
         Ensures fast JSON via model_dump_json while keeping original export shape.
+
+        If defaults are excluded (`as_dict(compact=True)`), the injected keys are left out as well when they are
+        empty, and the images of the annotations are reduced to what cannot be derived from this image.
         """
         data = handler(self)
+        compact = info.exclude_defaults
 
         data["embeddings"] = {k: v.as_dict() for k, v in self.embeddings.items()}  # pylint: disable=E1101
         data["_bbox"] = self._bbox.as_dict() if self._bbox else None
         data["_image"] = convert_np_array_to_b64(self._image) if self._image is not None else None
-        data["_summary"] = self._summary.as_dict() if self._summary is not None else None
+        data["_summary"] = self._summary.as_dict(compact) if self._summary is not None else None
         data["_image_id"] = self._image_id
+
+        if compact:
+            if self._summary is not None and data["_summary"] == {
+                "category_name": SummaryKey.SUMMARY,
+                "_annotation_id": self.define_annotation_id(self._summary),
+            }:
+                data["_summary"] = {}  # a summary without content is created again by reading `summary`
+            if not data["embeddings"]:
+                data.pop("embeddings")
+            for key in ("_bbox", "_image", "_summary"):
+                if data[key] is None:
+                    data.pop(key)
+            for ann, ann_dict in zip(self.annotations, data.get("annotations", [])):
+                if isinstance(ann.image, Image):
+                    ann_dict["image"] = self._sub_image_as_dict(ann.image, ann_dict["image"])
 
         if "location" in data:
             data["location"] = fspath(data["location"])
@@ -821,7 +904,49 @@ class Image(BaseModel):
 
         return data
 
-    def as_dict(self, add_extras: bool = False) -> dict[str, Any]:
+    def _sub_image_as_dict(self, sub_image: Image, sub_image_dict: dict[str, Any]) -> dict[str, Any]:
+        """
+        Reduces the serialized image of an annotation of this image to what cannot be derived from this image.
+
+        - Annotations that are annotations of this image as well are replaced by their `annotation_id`.
+        - The image is compared with a new sub image of the same size. If it only differs in what
+          `_sub_image_from_dict` can set, only `width`, `height` and the differences are kept.
+
+        Args:
+            sub_image: The image of an annotation of this image
+            sub_image_dict: The serialized image, as returned by `as_dict(compact=True)`
+
+        Returns:
+            The reduced `dict`. `_sub_image_from_dict` builds the image from it.
+        """
+        if sub_image.annotations:
+            sub_image_dict["annotations"] = [
+                ann.annotation_id if any(ann is shared for shared in self.annotations) else ann_dict
+                for ann, ann_dict in zip(sub_image.annotations, sub_image_dict["annotations"])
+            ]
+        if "_bbox" not in sub_image_dict:
+            return sub_image_dict
+
+        new_sub_image = Image(file_name=self.file_name, location=self.location, external_id=sub_image.image_id)
+        new_sub_image.set_width_height(sub_image.width, sub_image.height)
+        new_sub_image_dict = new_sub_image.as_dict(compact=True)
+        differences = {key: value for key, value in sub_image_dict.items() if new_sub_image_dict.get(key) != value}
+        embeddings = list(sub_image_dict["embeddings"].items())
+        if embeddings[:1] != list(new_sub_image_dict["embeddings"].items()) or not set(differences) <= {
+            "file_name",
+            "page_number",
+            "embeddings",
+            "annotations",
+            "_summary",
+        }:
+            return sub_image_dict
+
+        differences.pop("embeddings", None)
+        if embeddings[1:]:
+            differences["embeddings"] = dict(embeddings[1:])
+        return {"width": sub_image.width, "height": sub_image.height, **differences}
+
+    def as_dict(self, add_extras: bool = False, compact: bool = False) -> dict[str, Any]:
         """
         Returns the full image dataclass as dict.
 
@@ -830,24 +955,33 @@ class Image(BaseModel):
                         flag) is included under the ``"_extras"`` key. Defaults to ``False``, in which case
                         only keys registered with ``persist=True`` are included (and only if there are any).
 
+            compact: If `True`, everything that the constructor restores is left out: attributes that hold their
+                     default value and, for the image of an `ImageAnnotation`, what can be derived from this image.
+                     Passing the result to the constructor gives back the same image.
+
         Returns:
             A custom `dict`.
         """
-        result = self.model_dump(by_alias=True, exclude_none=False)
+        result = self.model_dump(by_alias=True, exclude_none=False, exclude_defaults=compact)
         if add_extras:
             result["_extras"] = self._extras.as_dict(add_extras=True)
         return result
 
-    def as_json(self) -> str:
+    def as_json(self, compact: bool = False) -> str:
         """
         Returns the full image dataclass as json string.
+
+        Args:
+            compact: If `True`, returns the compact representation (see `as_dict`) without indentation.
 
         Returns:
             A `JSON` object.
         """
 
         # Uses fast Rust-based Pydantic core JSON
-        return self.model_dump_json(by_alias=True, exclude_none=False, indent=4)
+        return self.model_dump_json(
+            by_alias=True, exclude_none=False, exclude_defaults=compact, indent=None if compact else 4
+        )
 
     @classmethod
     def from_file(cls, file_path: str) -> Image:
@@ -1172,6 +1306,7 @@ class Image(BaseModel):
         highest_hierarchy_only: bool = False,
         path: Optional[PathLikeOrStr] = None,
         dry: bool = False,
+        compact: bool = False,
     ) -> Optional[Union[ImageDict, str]]:
         """
         Export image as dictionary. As `np.array` cannot be serialized `image` values will be converted into
@@ -1183,6 +1318,8 @@ class Image(BaseModel):
             path: Path to save the .json file to. If `None` results will be saved in the folder of the original
                   document.
             dry: Will run dry, i.e. without saving anything but returning the `dict`
+            compact: If `True` the compact representation (see `as_dict`) is saved without indentation. The file is
+                     considerably smaller and loading it gives back the same image.
 
         :return: optional dict
         """
@@ -1212,12 +1349,15 @@ class Image(BaseModel):
             self.remove_image_from_lower_hierarchy()
         else:
             self.remove_image_from_lower_hierarchy(pixel_values_only=True)
-        export_dict = self.as_dict()
+        export_dict = self.as_dict(compact=compact)
         export_dict["location"] = fspath(export_dict["location"])
         if not image_to_json:
             set_image_keys_to_none(export_dict)
         if dry:
             return export_dict
         with open(path_json, "w", encoding="UTF-8") as file:
-            json.dump(export_dict, file, indent=2)
+            if compact:
+                json.dump(export_dict, file, separators=(",", ":"))
+            else:
+                json.dump(export_dict, file, indent=2)
         return path_json

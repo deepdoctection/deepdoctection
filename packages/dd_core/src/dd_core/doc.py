@@ -719,8 +719,17 @@ class Document:
         self._images.clear()
         self._page_references.clear()
 
-    def as_dict(self) -> dict[str, Any]:
-        """Return document metadata as dict."""
+    def as_dict(self, compact: bool = False) -> dict[str, Any]:
+        """
+        Return document metadata as dict.
+
+        Args:
+            compact: If `True`, images and annotations are returned in their compact representation, see
+                     `Image.as_dict`. `from_dict` gives back the same document.
+
+        Returns:
+            A `dict` with the same shape as expected by `from_dict`.
+        """
         result = {
             "file_name": self.file_name,
             "location": os.fspath(self.location) if self.location is not None else None,
@@ -729,8 +738,8 @@ class Document:
             "document_id": self.document_id,
             "compute_metadata": self.compute_metadata,
             "pipeline_jobs": {k: asdict(v) for k, v in self.pipeline_jobs.items()},
-            "_summary": self._summary.as_dict() if self._summary is not None else None,
-            "_images": {key: val.as_dict() for key, val in self._images.items()},
+            "_summary": self._summary.as_dict(compact=compact) if self._summary is not None else None,
+            "_images": {key: val.as_dict(compact=compact) for key, val in self._images.items()},
             "_page_references": {key: asdict(value) for key, value in self._page_references.items()},
         }
         persisted_extras = self._extras.as_dict()
@@ -738,8 +747,18 @@ class Document:
             result["_extras"] = persisted_extras
         return result
 
-    def as_json(self) -> str:
-        """Return document metadata as JSON string."""
+    def as_json(self, compact: bool = False) -> str:
+        """
+        Return document metadata as JSON string.
+
+        Args:
+            compact: If `True`, returns the compact representation (see `as_dict`) without indentation.
+
+        Returns:
+            A JSON string.
+        """
+        if compact:
+            return json.dumps(self.as_dict(compact=True), separators=(",", ":"), default=str)
         return json.dumps(self.as_dict(), indent=4, default=str)
 
     def __str__(self) -> str:
@@ -765,6 +784,7 @@ class Document:
         path: Optional[PathLikeOrStr] = None,
         dry: bool = False,
         extra_file: bool = False,
+        compact: bool = False,
     ) -> Optional[Union[dict[str, Any], str]]:
         """
         Save the document instance to a JSON file (or return a dict when `dry=True`).
@@ -781,6 +801,9 @@ class Document:
                 summary, then written to a sidecar file named
                 ``<path_without_.json>_extra.json``.  The main JSON will not contain those
                 annotations.  When ``dry=True`` this step is skipped entirely.
+            compact: If `True` the compact representation (see `as_dict`) is exported and the file is written
+                without indentation. This reduces the size of the file considerably. `from_json` gives back
+                the same document.
 
         Returns:
             A dict if `dry=True`, otherwise the JSON file path as string.
@@ -851,7 +874,7 @@ class Document:
             else:
                 img.remove_image_from_lower_hierarchy(pixel_values_only=True)
 
-        export_dict = self.as_dict()
+        export_dict = self.as_dict(compact=compact)
         if "location" in export_dict and export_dict["location"] is not None:
             export_dict["location"] = os.fspath(export_dict["location"])
 
@@ -862,7 +885,10 @@ class Document:
             return export_dict
 
         with open(path_json, "w", encoding="UTF-8") as file:
-            json.dump(export_dict, file, indent=2)
+            if compact:
+                json.dump(export_dict, file, separators=(",", ":"))
+            else:
+                json.dump(export_dict, file, indent=2)
 
         return path_json
 
