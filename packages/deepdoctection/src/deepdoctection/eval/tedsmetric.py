@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import statistics
 from collections import defaultdict, deque
+from itertools import zip_longest
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from lazy_imports import try_import
@@ -266,11 +267,15 @@ class TedsMetric(MetricBase):
             for table in page_pred.tables:
                 pred_dict[page_pred.image_id].append(table.html)
 
+        # Pair the tables of each page with each other. A page can have fewer or more predicted tables than ground
+        # truth tables, and the pairs are formed by zip later on, so the lists must not run out of step. A missing
+        # table is compared with an empty string, which scores 0.0.
         gt_list = []
         pred_list = []
         for sample in gt_dict:
-            gt_list.extend(gt_dict[sample])
-            pred_list.extend(pred_dict[sample])
+            for gt_html, pred_html in zip_longest(gt_dict[sample], pred_dict[sample], fillvalue=""):
+                gt_list.append(gt_html)
+                pred_list.append(pred_html)
 
         return gt_list, pred_list  # type: ignore
 
