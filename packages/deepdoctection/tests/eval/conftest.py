@@ -98,7 +98,8 @@ def eval_doc_structured_output(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
     """
     monkeypatch.setenv("ENABLE_DYNAMIC_OBJECT_TYPES", "True")
     doc = Document.from_json(stu.asset_path("eval_doc"))
-    return doc.structured_output
+    payload = doc.summary.get_sub_category(get_type("structured_output")).value  # type: ignore
+    return doc.resolve_reference_payload(payload)
 
 
 @pytest.fixture

@@ -35,8 +35,10 @@ from ..utils.object_types import (
     ObjectTypes,
     PageKey,
     RelationshipKey,
+    SummaryKey,
     TableKey,
     TokenClassLabel,
+    ValidationKey,
     WordKey,
     get_type,
 )
@@ -54,6 +56,29 @@ from .annotation import (
 )
 from .box import BoundingBox, crop_box_from_image
 from .image import Image
+
+
+@dataclass(frozen=True)
+class StructuredValue:
+    """
+    One value of a structured output, as returned at each leaf of `Page.structured_output` and
+    `doc.Document.structured_output`.
+
+    It carries the text that was quoted from the document together with the outcome of a validation, if one
+    has been stored for the field. The object is built on each read and stores nothing.
+
+    Attributes:
+        text: The text of the referenced annotations, joined with a space in the order of the payload. For a
+              value that is not quoted from the document, its string form.
+        rule: The name of the rule the value was checked against, or `None` if the field was not checked.
+        validated: The checked value as a string, or `None`.
+        status: `"valid"` or `"invalid"`, or `None` if the field was not checked.
+    """
+
+    text: str = ""
+    rule: Optional[str] = None
+    validated: Optional[str] = None
+    status: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -1067,15 +1092,18 @@ def resolve_reference_payload(
     return _resolve_node(from_json_compatible(payload.content), get_annotation)
 
 
+def _annotation_text(ann: ImageAnnotationBaseView) -> Any:
+    attribute_names = ann.get_attribute_names()
+    if "text" in attribute_names:
+        return ann.text
+    if "characters" in attribute_names:
+        return ann.characters
+    return ""
+
+
 def _resolve_node(node: Any, get_annotation: Callable[[AnnotationRef], ImageAnnotationBaseView]) -> Any:
     if isinstance(node, AnnotationRef):
-        ann = get_annotation(node)
-        attribute_names = ann.get_attribute_names()
-        if "text" in attribute_names:
-            return ann.text
-        if "characters" in attribute_names:
-            return ann.characters
-        return ""
+        return _annotation_text(get_annotation(node))
 
     if isinstance(node, dict):
         return {key: _resolve_node(value, get_annotation) for key, value in node.items()}
@@ -1084,6 +1112,166 @@ def _resolve_node(node: Any, get_annotation: Callable[[AnnotationRef], ImageAnno
         return [_resolve_node(item, get_annotation) for item in node]
 
     return node
+
+
+def _as_text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _key_path(path: str, key: Any) -> str:
+    return f"{path}.{key}" if path else str(key)
+
+
+def _index_path(path: str, index: int) -> str:
+    return f"{path}[{index}]"
+
+
+def build_structured_output(
+    content: Any,
+    validation: Optional[Mapping[str, Any]],
+    get_annotation: Callable[[AnnotationRef], ImageAnnotationBaseView],
+) -> Any:
+    """
+    Build the value returned by `Page.structured_output` and `doc.Document.structured_output`: the content of
+    a structured output with a `StructuredValue` at each leaf.
+
+    The shape of the content (dicts and lists) is kept. What counts as a leaf:
+
+    | In the content                                               | Returned                                     |
+    |--------------------------------------------------------------|----------------------------------------------|
+    | an `AnnotationRef`                                           | `StructuredValue`, text of the annotation    |
+    | a list holding only `AnnotationRef` and `None`, or no items  | `StructuredValue`, texts joined with a space |
+    | a plain value (`str`, `int`, `float`, `bool`)                | `StructuredValue`, text is its string form   |
+    | `None`                                                       | `None`                                       |
+    | a dict, or any other list                                    | recursed into                                |
+
+    Every leaf has a path: dict keys are joined with `.` and a list item is addressed by its index in
+    brackets, e.g. `line_items[2].amount`. `rule`, `validated` and `status` of a leaf are taken from the entry
+    `validation` holds for its path and are `None` if there is no such entry.
+
+    Args:
+        content: The content of a structured output, i.e. the content of a `ReferencePayload` or a plain value.
+        validation: Validation results by path, or `None` if nothing has been validated.
+        get_annotation: Callable returning the annotation an `AnnotationRef` points to.
+
+    Returns:
+        The content with every leaf replaced by a `StructuredValue`.
+    """
+    return _build_node(from_json_compatible(content), "", validation or {}, get_annotation)
+
+
+def _structured_value(text: str, path: str, validation: Mapping[str, Any]) -> StructuredValue:
+    entry = validation.get(path)
+    if not isinstance(entry, Mapping):
+        return StructuredValue(text=text)
+    return StructuredValue(
+        text=text, rule=entry.get("rule"), validated=entry.get("validated"), status=entry.get("status")
+    )
+
+
+def _build_node(
+    node: Any,
+    path: str,
+    validation: Mapping[str, Any],
+    get_annotation: Callable[[AnnotationRef], ImageAnnotationBaseView],
+) -> Any:
+    if node is None:
+        return None
+
+    if isinstance(node, ReferencePayload):
+        return _build_node(node.content, path, validation, get_annotation)
+
+    if isinstance(node, AnnotationRef):
+        return _structured_value(_as_text(_annotation_text(get_annotation(node))), path, validation)
+
+    if isinstance(node, dict):
+        return {
+            key: _build_node(value, _key_path(path, key), validation, get_annotation) for key, value in node.items()
+        }
+
+    if isinstance(node, list):
+        if all(item is None or isinstance(item, AnnotationRef) for item in node):
+            texts = [_as_text(_annotation_text(get_annotation(item))) for item in node if item is not None]
+            return _structured_value(" ".join(text for text in texts if text), path, validation)
+        return [
+            _build_node(item, _index_path(path, index), validation, get_annotation) for index, item in enumerate(node)
+        ]
+
+    return _structured_value(str(node), path, validation)
+
+
+def flatten_structured_output(structured_output: Any) -> dict[str, StructuredValue]:
+    """
+    Flatten the value returned by `Page.structured_output` or `doc.Document.structured_output` into a dict
+    that maps the path of each leaf to its `StructuredValue`. Leaves that are `None` are left out.
+
+    The paths are the keys under which validation results are stored, so that a validation result can be
+    written without rebuilding them:
+
+    Example:
+        ```python
+        validation = {}
+        for path, value in flatten_structured_output(page.structured_output).items():
+            validated = my_check(path, value.text)  # returns a string or None
+            validation[path] = {
+                "rule": "my_rule",
+                "validated": validated,
+                "status": "valid" if validated is not None else "invalid",
+            }
+        container = page.summary.get_sub_category(SummaryKey.STRUCTURED_OUTPUT)
+        container.dump_sub_category(
+            ValidationKey.VALIDATION,
+            ContainerAnnotation(category_name=ValidationKey.VALIDATION, value=validation),
+        )
+        ```
+
+    Args:
+        structured_output: The value returned by `structured_output`.
+
+    Returns:
+        A dict with paths as keys and the `StructuredValue` of the leaves as values.
+    """
+    leaves: dict[str, StructuredValue] = {}
+    _flatten_node(structured_output, "", leaves)
+    return leaves
+
+
+def _flatten_node(node: Any, path: str, leaves: dict[str, StructuredValue]) -> None:
+    if isinstance(node, StructuredValue):
+        leaves[path] = node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            _flatten_node(value, _key_path(path, key), leaves)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _flatten_node(item, _index_path(path, index), leaves)
+
+
+def structured_output_from_summary(
+    summary: CategoryAnnotation, get_annotation: Callable[[AnnotationRef], ImageAnnotationBaseView]
+) -> Any:
+    """
+    Read the structured output stored in a summary together with its validation results.
+
+    Args:
+        summary: The summary of an image or a document.
+        get_annotation: Callable returning the annotation an `AnnotationRef` points to.
+
+    Returns:
+        The structured output with a `StructuredValue` at each leaf, or an empty dict if the summary has none.
+    """
+    if SummaryKey.STRUCTURED_OUTPUT not in summary.sub_categories:
+        return {}
+    container = summary.get_sub_category(SummaryKey.STRUCTURED_OUTPUT)
+    content = container.value  # type: ignore
+    if content is None:
+        return {}
+    validation = None
+    if ValidationKey.VALIDATION in container.sub_categories:
+        validation = container.get_sub_category(ValidationKey.VALIDATION).value  # type: ignore
+        if not isinstance(validation, Mapping):
+            validation = None
+    return build_structured_output(content, validation, get_annotation)
 
 
 class Page:
@@ -1245,14 +1433,28 @@ class Page:
         return anns[0]
 
     @property
-    def structured_output(self) -> dict[str, Any]:
-        """structured output"""
-        if "structured_output" in self.summary.sub_categories:
-            payload = self.summary.get_sub_category(get_type("structured_output")).value  # type: ignore
-            if isinstance(payload, ReferencePayload):
-                return self.resolve_reference_payload(payload)
-            return payload if payload is not None else {}
-        return {}
+    def structured_output(self) -> Any:
+        """
+        The structured output stored in the summary of this page. It keeps the shape of the stored content
+        (dicts and lists) and has a `StructuredValue` at each leaf, which carries the quoted text and, if the
+        field has been validated, the validation result:
+
+        Example:
+            ```python
+            total = page.structured_output["total"]
+            total.text       # "13,39 $"
+            total.rule       # "float"
+            total.validated  # "13.39"
+            total.status     # "valid"
+            ```
+
+        See `build_structured_output` for what counts as a leaf. Use `resolve_reference_payload` to get the
+        plain text only.
+
+        Returns:
+            The structured output, usually a dict, or an empty dict if the page has none.
+        """
+        return structured_output_from_summary(self.summary, self._get_annotation_by_ref)
 
     def get_annotation(
         self,

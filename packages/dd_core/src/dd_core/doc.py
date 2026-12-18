@@ -49,7 +49,7 @@ from .datapoint.annotation import (
     from_json_compatible,
 )
 from .datapoint.image import Extras, Image
-from .datapoint.view import ImageAnnotationBaseView, Page, resolve_reference_payload
+from .datapoint.view import ImageAnnotationBaseView, Page, resolve_reference_payload, structured_output_from_summary
 from .mapper.maputils import curry
 from .utils import get_uuid_from_str
 from .utils.error import AnnotationError
@@ -111,6 +111,20 @@ def _walk(node: Any, path: list[str], ann_to_paths: defaultdict[str, set[str]]) 
         for item in node:
             _walk(item, path, ann_to_paths)
         return
+
+
+def _collect_annotation_ids_by_image(node: Any, image_to_ann_ids: defaultdict[str, list[str]]) -> None:
+    if isinstance(node, AnnotationRef):
+        if node.image_id is not None:
+            image_to_ann_ids[node.image_id].append(node.annotation_id)
+    elif isinstance(node, ReferencePayload):
+        _collect_annotation_ids_by_image(node.content, image_to_ann_ids)
+    elif isinstance(node, Mapping):
+        for value in node.values():
+            _collect_annotation_ids_by_image(value, image_to_ann_ids)
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            _collect_annotation_ids_by_image(item, image_to_ann_ids)
 
 
 def flatten_entity_dict_to_ann_index(
@@ -406,14 +420,20 @@ class Document:
         return anns[0]
 
     @property
-    def structured_output(self) -> dict[str, Any]:
-        """structured output"""
-        if "structured_output" in self.summary.sub_categories:
-            payload = self.summary.get_sub_category(get_type("structured_output")).value  # type: ignore
-            if isinstance(payload, ReferencePayload):
-                return self.resolve_reference_payload(payload)
-            return payload if payload is not None else {}
-        return {}
+    def structured_output(self) -> Any:
+        """
+        The structured output stored in the summary of this document. It keeps the shape of the stored content
+        (dicts and lists) and has a ``StructuredValue`` at each leaf, which carries the quoted text and, if the
+        field has been validated, the validation result (``rule``, ``validated``, ``status``). Each reference
+        is looked up on the image it points to.
+
+        See ``datapoint.view.build_structured_output`` for what counts as a leaf. Use
+        ``resolve_reference_payload`` to get the plain text only.
+
+        Returns:
+            The structured output, usually a dict, or an empty dict if the document has none.
+        """
+        return structured_output_from_summary(self.summary, self._get_annotation_by_ref)
 
     @property
     def summary(self) -> CategoryAnnotation:
@@ -974,7 +994,7 @@ class Document:
         show_table_structure: bool = True,
     ) -> None:
         """
-        Visualize all entity annotations found in `self.structured_output` on their corresponding pages.
+        Visualize all annotations the structured output of this document refers to on their corresponding pages.
 
         Args:
             scaled_width: Width to scale visualization to.
@@ -986,13 +1006,17 @@ class Document:
             show_table_structure: Whether to visualize inferred table structure.
 
         """
-        entities = self.structured_output
+        if SummaryKey.STRUCTURED_OUTPUT not in self.summary.sub_categories:
+            return
+        # the labels and the pages are taken from the references, which only the stored payload has
+        container = self.summary.get_sub_category(SummaryKey.STRUCTURED_OUTPUT)
+        entities = from_json_compatible(container.value)  # type: ignore
 
         ann_id_to_label = build_viz_labels_from_nested_entities(entities)
 
-        image_to_ann_ids: defaultdict[str, set[str]] = defaultdict(set)
+        image_to_ann_ids: defaultdict[str, list[str]] = defaultdict(list)
 
-        _walk(entities, [], image_to_ann_ids)
+        _collect_annotation_ids_by_image(entities, image_to_ann_ids)
 
         for image_id, ann_ids in image_to_ann_ids.items():
             seen: set[str] = set()

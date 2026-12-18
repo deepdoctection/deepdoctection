@@ -31,6 +31,7 @@ from dd_core.utils.object_types import (
     ObjectTypes,
     PageKey,
     SummaryKey,
+    ValidationKey,
     get_type,
     object_types_registry,
     register_custom_token_tag,
@@ -404,3 +405,8 @@ def test_summary_key_has_page_summary_and_page_mapping_members() -> None:
     assert SummaryKey.PAGE_MAPPING.value == "page_mapping"
     assert SummaryKey.DOCUMENT_SUMMARY.value == "document_summary"
     assert SummaryKey.DOCUMENT_MAPPING.value == "document_mapping"
+
+
+def test_validation_is_a_registered_object_type() -> None:
+    """`validation` resolves to `ValidationKey.VALIDATION` without dynamic object types."""
+    assert get_type("validation") is ValidationKey.VALIDATION

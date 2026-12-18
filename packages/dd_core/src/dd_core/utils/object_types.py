@@ -452,6 +452,13 @@ class SummaryKey(ObjectTypes):
     SPLIT_NEXT = "split_next"
 
 
+@object_types_registry.register("ValidationKey")
+class ValidationKey(ObjectTypes):
+    """Keys for validation results that are stored next to a structured output"""
+
+    VALIDATION = "validation"
+
+
 @object_types_registry.register("RelationshipKey")
 class RelationshipKey(ObjectTypes):
     """Relationship keys between annotations."""
