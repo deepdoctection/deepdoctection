@@ -40,6 +40,9 @@ from deepdoctection.eval.accmetric import (
     PrecisionMetricMicro,
     RecallMetric,
     RecallMetricMicro,
+    confusion,
+    precision,
+    recall,
 )
 
 try:
@@ -369,3 +372,17 @@ class TestF1MetricMicro:
         assert output[1] == {"key": "cell", "val": 1.0, "num_samples": 5}
         assert output[2] == {"key": "row", "val": 1.0, "num_samples": 2}
         assert output[3] == {"key": "column", "val": 1.0, "num_samples": 2}
+
+
+def test_confusion_counts_a_predicted_category_that_is_missing_from_ground_truth() -> None:
+    """
+    A prediction may name a category that no ground truth sample has, and it is counted rather than raising
+    """
+
+    # Category 3 is predicted once but never in the ground truth
+    label_gt = [1, 1, 2, 2]
+    label_pr = [1, 3, 2, 2]
+
+    assert confusion(label_gt, label_pr).tolist() == [[1, 0, 1], [0, 2, 0], [0, 0, 0]]
+    assert precision(label_gt, label_pr).tolist() == [1.0, 1.0, 0.0]
+    assert recall(label_gt, label_pr).tolist() == [0.5, 1.0, 1.0]
