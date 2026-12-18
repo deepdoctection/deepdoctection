@@ -35,7 +35,8 @@ if pytorch_available():
 
 
 @pytest.mark.skipif(not pytorch_available(), reason="torch is not installed")
-def test_batched_nms_uses_box_ops() -> None:
+@pytest.mark.parametrize("dtype", ["float32", "float16", "bfloat16"])
+def test_batched_nms_uses_box_ops(dtype: str) -> None:
     """Test that batched NMS uses the box ops implementation."""
 
     boxes = torch.tensor(  # pylint: disable=E0606
@@ -44,12 +45,12 @@ def test_batched_nms_uses_box_ops() -> None:
             [1.0, 1.0, 11.0, 11.0],
             [20.0, 20.0, 30.0, 30.0],
         ],
-        dtype=torch.float32,
+        dtype=getattr(torch, dtype),
     )
-    scores = torch.tensor([0.9, 0.8, 0.75], dtype=torch.float32)
+    scores = torch.tensor([0.9, 0.8, 0.75], dtype=boxes.dtype)
     idxs = torch.tensor([0, 0, 1], dtype=torch.int64)
     threshold = 0.5
-    expected = nms.box_ops.batched_nms(boxes.float(), scores, idxs, threshold)
+    expected = nms.box_ops.batched_nms(boxes.float(), scores.float(), idxs, threshold)
     kept = nms.batched_nms(boxes, scores, idxs, threshold)
     assert torch.equal(kept, expected)
 
