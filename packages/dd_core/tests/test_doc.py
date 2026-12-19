@@ -19,6 +19,7 @@
 Testing module for doc.py
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -29,15 +30,25 @@ from dd_core.datapoint.annotation import (
     AnnotationRef,
     CategoryAnnotation,
     ContainerAnnotation,
+    ImageAnnotation,
     ReferencePayload,
 )
+from dd_core.datapoint.box import BoundingBox
 from dd_core.datapoint.image import Image
-from dd_core.datapoint.view import Page
+from dd_core.datapoint.view import Page, StructuredValue, flatten_structured_output
 from dd_core.doc import Document, PageReference, re_assign_document_summary_cat_ids
 from dd_core.utils import file_utils as fu
-from dd_core.utils.object_types import DocumentFileLabel, DocumentKey, DocumentLabel, SummaryKey, get_type
+from dd_core.utils.object_types import (
+    DocumentFileLabel,
+    DocumentKey,
+    DocumentLabel,
+    SummaryKey,
+    ValidationKey,
+    get_type,
+)
 
 from .conftest import ObjectTestType  # pylint: disable=E0611
+from .snapshot import document_snapshot
 
 
 @pytest.mark.skipif(not fu.pypdf_available(), reason="Pypdf is not installed")
@@ -78,14 +89,16 @@ def test_doc_returns_structured_output(sample_document_json: Path) -> None:
     """test returns structured outputs"""
     doc = Document.from_json(sample_document_json)
     structured_output = doc.structured_output
-    assert len(structured_output["buyer"]["buyerReference"]) == 11
+    buyer_reference = structured_output["buyer"]["buyerReference"]
+    assert isinstance(buyer_reference, StructuredValue)
+    assert len(buyer_reference.text.split(" ")) == 11
+    assert buyer_reference.rule is None and buyer_reference.validated is None and buyer_reference.status is None
     assert structured_output["buyer"]["contact"]["contactName"] is None
 
 
-def test_document_structured_output_returns_plain_dict_value_without_resolving() -> None:
-    """A Document-level structured_output value that is already a plain dict is returned as-is, instead of
-    tripping resolve_reference_payload's `payload.content` AttributeError and silently falling back to
-    Document.__getattr__"""
+def test_document_structured_output_reads_plain_dict_value_like_a_payload() -> None:
+    """A Document-level structured_output value that is a plain dict is read the same way as a payload, so
+    that the leaves are always of the same kind"""
     doc = Document(file_name="plain", location=Path(), compute_metadata=False)
     plain_value = {"some_field": "some_value"}
     doc.summary.dump_sub_category(
@@ -93,7 +106,93 @@ def test_document_structured_output_returns_plain_dict_value_without_resolving()
         ContainerAnnotation(category_name=get_type("structured_output"), value=plain_value),
     )
 
-    assert doc.structured_output == plain_value
+    assert doc.structured_output == {"some_field": StructuredValue(text="some_value")}
+
+
+def test_document_structured_output_returns_validation_of_a_leaf(sample_document_json: Path) -> None:
+    """A leaf whose references point to an image of the document carries the text of that image's annotations
+    and the validation entry stored for its path"""
+    doc = Document.from_json(sample_document_json)
+    container = doc.summary.get_sub_category(get_type("structured_output"))
+    annotation_id = container.annotation_id
+    text = doc.resolve_reference_payload(container.value)["buyer"]["buyerReference"]  # type: ignore
+    validation = {"buyer.buyerReference": {"rule": "reference", "validated": "checked", "status": "valid"}}
+
+    container.dump_sub_category(
+        ValidationKey.VALIDATION, ContainerAnnotation(category_name=ValidationKey.VALIDATION, value=validation)
+    )
+
+    assert container.annotation_id == annotation_id
+    assert doc.structured_output["buyer"]["buyerReference"] == StructuredValue(
+        text=" ".join(text), rule="reference", validated="checked", status="valid"
+    )
+    assert flatten_structured_output(doc.structured_output)["buyer.buyerReference"].status == "valid"
+
+
+def test_document_validation_survives_save_and_load(sample_document_json: Path, tmp_path: Path) -> None:
+    """The validation sub category survives save -> from_json and leaves the annotation id unchanged"""
+    doc = Document.from_json(sample_document_json)
+    container = doc.summary.get_sub_category(get_type("structured_output"))
+    annotation_id = container.annotation_id
+    validation = {"buyer.buyerReference": {"rule": "reference", "validated": None, "status": "invalid"}}
+    container.dump_sub_category(
+        ValidationKey.VALIDATION, ContainerAnnotation(category_name=ValidationKey.VALIDATION, value=validation)
+    )
+
+    saved_path = doc.save(path=tmp_path)
+    assert isinstance(saved_path, str)
+    reloaded = Document.from_json(saved_path)
+    reloaded_container = reloaded.summary.get_sub_category(get_type("structured_output"))
+
+    assert reloaded_container.annotation_id == annotation_id
+    assert reloaded_container.get_sub_category(ValidationKey.VALIDATION).value == validation  # type: ignore
+    assert reloaded.structured_output == doc.structured_output
+    assert reloaded.structured_output["buyer"]["buyerReference"].status == "invalid"
+
+
+def test_viz_entities_shows_the_referenced_annotations_per_page(
+    sample_document_json: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """viz_entities visualizes, page by page, the annotations the structured output refers to and labels
+    them with the path of their field"""
+    doc = Document.from_json(sample_document_json)
+    payload = doc.summary.get_sub_category(get_type("structured_output")).value  # type: ignore
+    expected: dict[str, set[str]] = {}
+
+    def collect(node: object) -> None:
+        if isinstance(node, AnnotationRef):
+            expected.setdefault(node.image_id, set()).add(node.annotation_id)  # type: ignore
+        elif isinstance(node, dict):
+            for value in node.values():
+                collect(value)
+        elif isinstance(node, list):
+            for item in node:
+                collect(item)
+
+    collect(payload.content)
+    calls: dict[str, dict[str, object]] = {}
+
+    class _PageStub:
+        def __init__(self, image_id: str) -> None:
+            self.image_id = image_id
+
+        def viz(self, **kwargs: object) -> None:
+            """record the call"""
+            calls[self.image_id] = kwargs
+
+    monkeypatch.setattr(Document, "get_page", lambda self, image_id=None, **kwargs: _PageStub(image_id))
+
+    doc.viz_entities()
+
+    assert expected
+    assert set(calls) == set(expected)
+    for image_id, kwargs in calls.items():
+        assert set(kwargs["annotation_ids"]) == expected[image_id]  # type: ignore
+        assert set(kwargs["annotation_id_labels"]) == expected[image_id]  # type: ignore
+    all_labels = set()
+    for kwargs in calls.values():
+        all_labels.update(kwargs["annotation_id_labels"].values())  # type: ignore
+    assert any("buyer.buyerReference" in label for label in all_labels)
 
 
 def test_resolve_reference_payload_returns_text(sample_document_json: Path) -> None:
@@ -499,3 +598,133 @@ def test_re_assign_document_summary_cat_ids_skips_missing_keys() -> None:
     )(doc)
 
     assert DocumentKey.DOCUMENT_TYPE not in doc.summary.sub_categories
+
+
+def _page_with_table(page_number: int) -> Image:
+    """A page with a table and two cells. The cells are annotations of the image of the table as well."""
+    image = Image(file_name=f"doc_{page_number}.pdf", location="/path/to/doc.pdf", page_number=page_number)
+    image.set_width_height(1000, 1400)
+    table = ImageAnnotation(
+        category_name=ObjectTestType.TEST_CAT_1,
+        bounding_box=BoundingBox(ulx=100, uly=100, lrx=700, lry=500, absolute_coords=True),
+        score=0.9,
+    )
+    image.dump(table)
+    for column in range(2):
+        cell = ImageAnnotation(
+            category_name=ObjectTestType.TEST_CAT_2,
+            bounding_box=BoundingBox(
+                ulx=110 + column * 290, uly=110, lrx=390 + column * 290, lry=490, absolute_coords=True
+            ),
+        )
+        image.dump(cell)
+        cell.dump_sub_category(
+            ObjectTestType.SUB_CAT_1,
+            ContainerAnnotation(category_name=ObjectTestType.SUB_CAT_1, value=f"cell_{column}"),
+            cell.annotation_id,
+        )
+    for ann in image.get_annotation():
+        image.image_ann_to_image(ann.annotation_id)
+    image.maybe_ann_to_sub_image(table.annotation_id, [ObjectTestType.TEST_CAT_2])
+    return image
+
+
+def _document_with_tables() -> Document:
+    """A document with two pages as a pipeline leaves it"""
+    pages = [_page_with_table(page_number) for page_number in (1, 2)]
+    doc = Document.from_dict(
+        {
+            "file_name": "doc.pdf",
+            "location": "/path/to/doc.pdf",
+            "_images": {page.image_id: page for page in pages},
+            "_page_references": {
+                page.page_number: PageReference(
+                    page_number=page.page_number, image_id=page.image_id, source_path="/path/to/doc.pdf"
+                )
+                for page in pages
+            },
+        }
+    )
+    doc.summary.dump_sub_category(
+        DocumentKey.DOCUMENT_TYPE, CategoryAnnotation(category_name=DocumentLabel.INVOICE), doc.document_id
+    )
+    return doc
+
+
+def test_document_compact_save_and_load_restores_every_detail(tmp_path: Path) -> None:
+    """save(compact=True) -> from_json gives back the document, including annotations shared with a sub image"""
+    doc = _document_with_tables()
+    expected = document_snapshot(doc)
+
+    saved_path = doc.save(path=tmp_path / "compact", compact=True)
+    default_path = doc.save(path=tmp_path / "default")
+
+    assert isinstance(saved_path, str) and isinstance(default_path, str)
+    content = Path(saved_path).read_text(encoding="UTF-8")
+    assert "\n" not in content
+    assert len(content) * 4 < len(Path(default_path).read_text(encoding="UTF-8"))
+    reloaded = Document.from_json(saved_path)
+    assert document_snapshot(reloaded) == expected
+    for page_number in (1, 2):
+        image = reloaded.get_image(page_number)
+        table = image.get_annotation(category_names=ObjectTestType.TEST_CAT_1)[0]
+        cells = image.get_annotation(category_names=ObjectTestType.TEST_CAT_2)
+        assert isinstance(table.image, Image)
+        assert len(table.image.annotations) == 2
+        assert all(shared is cell for shared, cell in zip(table.image.annotations, cells))
+
+
+def test_document_compact_json_can_be_loaded() -> None:
+    """as_json(compact=True) is the compact dict without indentation"""
+    doc = _document_with_tables()
+
+    result = doc.as_json(compact=True)
+
+    assert "\n" not in result
+    assert len(result) * 4 < len(doc.as_json())
+    assert document_snapshot(Document.from_dict(json.loads(result))) == document_snapshot(doc)
+
+
+def test_sample_document_compact_save_and_load(sample_document_json: Path, tmp_path: Path) -> None:
+    """A document in the default format is restored from the compact file and the file is much smaller"""
+    doc = Document.from_json(sample_document_json)
+    expected = document_snapshot(doc)
+
+    saved_path = doc.save(path=tmp_path / "compact", compact=True)
+
+    assert isinstance(saved_path, str)
+    assert os.path.getsize(saved_path) * 3 < os.path.getsize(sample_document_json)
+    reloaded = Document.from_json(saved_path)
+    assert document_snapshot(reloaded) == expected
+    assert reloaded.structured_output == doc.structured_output
+    assert [page.text for page in reloaded] == [page.text for page in doc]
+
+
+def test_document_compact_save_with_extra_file(tmp_path: Path) -> None:
+    """Annotations that go to the extra file are written and loaded independently of the compact option"""
+    doc = _document_with_tables()
+    page = doc.get_image(1)
+    cell = page.get_annotation(category_names=ObjectTestType.TEST_CAT_2)[0]
+    cell.dump_sub_category(
+        ObjectTestType.SUB_CAT_2,
+        CategoryAnnotation(category_name=ObjectTestType.SUB_CAT_2, category_id=5),
+        cell.annotation_id,
+    )
+    sub_category_id = cell.get_sub_category(ObjectTestType.SUB_CAT_2).annotation_id
+    page.configure_extras("extra_file", "list[str]")
+    page.dump_extra("extra_file", sub_category_id)
+
+    saved_path = doc.save(path=tmp_path / "compact", compact=True, extra_file=True)
+
+    assert isinstance(saved_path, str)
+    assert sub_category_id not in Path(saved_path).read_text(encoding="UTF-8")
+    without_extra = Document.from_json(saved_path)
+    cell_id = cell.annotation_id
+    restored_cell = without_extra.get_image(1).get_annotation(annotation_ids=cell_id)[0]
+    assert ObjectTestType.SUB_CAT_2 not in restored_cell.sub_categories
+    with_extra = Document.from_json(saved_path, extra_file=True)
+    restored_cell = with_extra.get_image(1).get_annotation(annotation_ids=cell_id)[0]
+    assert restored_cell.get_sub_category(ObjectTestType.SUB_CAT_2).category_id == 5
+    table = with_extra.get_image(1).get_annotation(category_names=ObjectTestType.TEST_CAT_1)[0]
+    assert isinstance(table.image, Image)
+    assert table.image.annotations[0] is restored_cell

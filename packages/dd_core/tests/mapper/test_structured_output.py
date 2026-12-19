@@ -91,7 +91,8 @@ def test_image_or_doc_to_structured_output_document_resolves_reference_payload(
     result, doc_id = image_or_doc_to_structured_output(summary_sub_category_names="structured_output")(doc)
 
     assert doc_id == doc.document_id
-    assert result[SummaryKey.STRUCTURED_OUTPUT][0] == doc.structured_output
+    payload = doc.summary.get_sub_category(SummaryKey.STRUCTURED_OUTPUT).value  # type: ignore
+    assert result[SummaryKey.STRUCTURED_OUTPUT][0] == doc.resolve_reference_payload(payload)
 
 
 def test_image_or_doc_to_structured_output_raises_for_non_container_annotation(table_image: Image) -> None:

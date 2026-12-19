@@ -222,8 +222,7 @@ class ResizeTransform(BaseTransform):
 
     def apply_coords(self, coords: npt.NDArray[float32]) -> npt.NDArray[float32]:
         """
-        Transformation that should be applied to coordinates. Coords are supposed to be passed as
-        numpy array of points.
+        Resize points (x, y) or boxes (x1, y1, x2, y2) in place.
 
         Args:
             coords: Coordinates to be transformed.
@@ -231,8 +230,8 @@ class ResizeTransform(BaseTransform):
         Returns:
             Transformed coordinates.
         """
-        coords[:, 0] = coords[:, 0] * (self.new_w * 1.0 / self.w)
-        coords[:, 1] = coords[:, 1] * (self.new_h * 1.0 / self.h)
+        coords[:, 0::2] = coords[:, 0::2] * (self.new_w * 1.0 / self.w)
+        coords[:, 1::2] = coords[:, 1::2] * (self.new_h * 1.0 / self.h)
         return coords
 
     def inverse_apply_coords(self, coords: npt.NDArray[float32]) -> npt.NDArray[float32]:
@@ -245,8 +244,8 @@ class ResizeTransform(BaseTransform):
         Returns:
             Inversely transformed coordinates.
         """
-        coords[:, 0] = coords[:, 0] * (self.w * 1.0 / self.new_w)
-        coords[:, 1] = coords[:, 1] * (self.h * 1.0 / self.new_h)
+        coords[:, 0::2] = coords[:, 0::2] * (self.w * 1.0 / self.new_w)
+        coords[:, 1::2] = coords[:, 1::2] * (self.h * 1.0 / self.new_h)
         return coords
 
     def get_category_names(self) -> tuple[ObjectTypes, ...]:

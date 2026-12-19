@@ -401,9 +401,18 @@ class Annotation(BaseModel, ABC):
         data["_annotation_id"] = getattr(self, "_annotation_id", None)
         return data
 
-    def as_dict(self) -> AnnotationDict:
-        """Return the model as dict."""
-        return self.model_dump(by_alias=True, exclude_none=False)
+    def as_dict(self, compact: bool = False) -> AnnotationDict:
+        """
+        Return the model as dict.
+
+        Args:
+            compact: If `True`, attributes that hold their default value are left out. Passing the result to
+                     `from_dict` restores them, so that the annotation is rebuilt without any loss.
+
+        Returns:
+            A `dict` with the attributes of the annotation.
+        """
+        return self.model_dump(by_alias=True, exclude_none=False, exclude_defaults=compact)
 
     def deactivate(self) -> None:
         """
@@ -579,8 +588,8 @@ class CategoryAnnotation(Annotation):
             key_type = get_type(key) if isinstance(key, str) else key
             if not isinstance(val, list):
                 raise TypeError("relationships values must be a list of ids")
-            # remove duplicates (via set) and convert back to list
-            deduped = list({str(x) for x in val})
+            # remove duplicates and keep the order of the ids
+            deduped = list(dict.fromkeys(str(x) for x in val))
             # validate UUIDs
             for sid in deduped:
                 if not is_uuid_like(sid):
@@ -767,6 +776,9 @@ class ImageAnnotation(CategoryAnnotation):
         if isinstance(v, Image):
             return v
         if isinstance(v, dict):
+            if "width" in v or any(isinstance(ann, str) for ann in v.get("annotations", [])):
+                # written by `Image.as_dict(compact=True)`: built by the image this annotation belongs to
+                return v
             return Image(**v)
         raise TypeError("image must be Image or dict")
 

@@ -49,7 +49,7 @@ from .datapoint.annotation import (
     from_json_compatible,
 )
 from .datapoint.image import Extras, Image
-from .datapoint.view import ImageAnnotationBaseView, Page, resolve_reference_payload
+from .datapoint.view import ImageAnnotationBaseView, Page, resolve_reference_payload, structured_output_from_summary
 from .mapper.maputils import curry
 from .utils import get_uuid_from_str
 from .utils.error import AnnotationError
@@ -111,6 +111,20 @@ def _walk(node: Any, path: list[str], ann_to_paths: defaultdict[str, set[str]]) 
         for item in node:
             _walk(item, path, ann_to_paths)
         return
+
+
+def _collect_annotation_ids_by_image(node: Any, image_to_ann_ids: defaultdict[str, list[str]]) -> None:
+    if isinstance(node, AnnotationRef):
+        if node.image_id is not None:
+            image_to_ann_ids[node.image_id].append(node.annotation_id)
+    elif isinstance(node, ReferencePayload):
+        _collect_annotation_ids_by_image(node.content, image_to_ann_ids)
+    elif isinstance(node, Mapping):
+        for value in node.values():
+            _collect_annotation_ids_by_image(value, image_to_ann_ids)
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            _collect_annotation_ids_by_image(item, image_to_ann_ids)
 
 
 def flatten_entity_dict_to_ann_index(
@@ -406,14 +420,20 @@ class Document:
         return anns[0]
 
     @property
-    def structured_output(self) -> dict[str, Any]:
-        """structured output"""
-        if "structured_output" in self.summary.sub_categories:
-            payload = self.summary.get_sub_category(get_type("structured_output")).value  # type: ignore
-            if isinstance(payload, ReferencePayload):
-                return self.resolve_reference_payload(payload)
-            return payload if payload is not None else {}
-        return {}
+    def structured_output(self) -> Any:
+        """
+        The structured output stored in the summary of this document. It keeps the shape of the stored content
+        (dicts and lists) and has a ``StructuredValue`` at each leaf, which carries the quoted text and, if the
+        field has been validated, the validation result (``rule``, ``validated``, ``status``). Each reference
+        is looked up on the image it points to.
+
+        See ``datapoint.view.build_structured_output`` for what counts as a leaf. Use
+        ``resolve_reference_payload`` to get the plain text only.
+
+        Returns:
+            The structured output, usually a dict, or an empty dict if the document has none.
+        """
+        return structured_output_from_summary(self.summary, self._get_annotation_by_ref)
 
     @property
     def summary(self) -> CategoryAnnotation:
@@ -699,8 +719,17 @@ class Document:
         self._images.clear()
         self._page_references.clear()
 
-    def as_dict(self) -> dict[str, Any]:
-        """Return document metadata as dict."""
+    def as_dict(self, compact: bool = False) -> dict[str, Any]:
+        """
+        Return document metadata as dict.
+
+        Args:
+            compact: If `True`, images and annotations are returned in their compact representation, see
+                     `Image.as_dict`. `from_dict` gives back the same document.
+
+        Returns:
+            A `dict` with the same shape as expected by `from_dict`.
+        """
         result = {
             "file_name": self.file_name,
             "location": os.fspath(self.location) if self.location is not None else None,
@@ -709,8 +738,8 @@ class Document:
             "document_id": self.document_id,
             "compute_metadata": self.compute_metadata,
             "pipeline_jobs": {k: asdict(v) for k, v in self.pipeline_jobs.items()},
-            "_summary": self._summary.as_dict() if self._summary is not None else None,
-            "_images": {key: val.as_dict() for key, val in self._images.items()},
+            "_summary": self._summary.as_dict(compact=compact) if self._summary is not None else None,
+            "_images": {key: val.as_dict(compact=compact) for key, val in self._images.items()},
             "_page_references": {key: asdict(value) for key, value in self._page_references.items()},
         }
         persisted_extras = self._extras.as_dict()
@@ -718,8 +747,18 @@ class Document:
             result["_extras"] = persisted_extras
         return result
 
-    def as_json(self) -> str:
-        """Return document metadata as JSON string."""
+    def as_json(self, compact: bool = False) -> str:
+        """
+        Return document metadata as JSON string.
+
+        Args:
+            compact: If `True`, returns the compact representation (see `as_dict`) without indentation.
+
+        Returns:
+            A JSON string.
+        """
+        if compact:
+            return json.dumps(self.as_dict(compact=True), separators=(",", ":"), default=str)
         return json.dumps(self.as_dict(), indent=4, default=str)
 
     def __str__(self) -> str:
@@ -745,6 +784,7 @@ class Document:
         path: Optional[PathLikeOrStr] = None,
         dry: bool = False,
         extra_file: bool = False,
+        compact: bool = False,
     ) -> Optional[Union[dict[str, Any], str]]:
         """
         Save the document instance to a JSON file (or return a dict when `dry=True`).
@@ -761,6 +801,9 @@ class Document:
                 summary, then written to a sidecar file named
                 ``<path_without_.json>_extra.json``.  The main JSON will not contain those
                 annotations.  When ``dry=True`` this step is skipped entirely.
+            compact: If `True` the compact representation (see `as_dict`) is exported and the file is written
+                without indentation. This reduces the size of the file considerably. `from_json` gives back
+                the same document.
 
         Returns:
             A dict if `dry=True`, otherwise the JSON file path as string.
@@ -831,7 +874,7 @@ class Document:
             else:
                 img.remove_image_from_lower_hierarchy(pixel_values_only=True)
 
-        export_dict = self.as_dict()
+        export_dict = self.as_dict(compact=compact)
         if "location" in export_dict and export_dict["location"] is not None:
             export_dict["location"] = os.fspath(export_dict["location"])
 
@@ -842,7 +885,10 @@ class Document:
             return export_dict
 
         with open(path_json, "w", encoding="UTF-8") as file:
-            json.dump(export_dict, file, indent=2)
+            if compact:
+                json.dump(export_dict, file, separators=(",", ":"))
+            else:
+                json.dump(export_dict, file, indent=2)
 
         return path_json
 
@@ -974,7 +1020,7 @@ class Document:
         show_table_structure: bool = True,
     ) -> None:
         """
-        Visualize all entity annotations found in `self.structured_output` on their corresponding pages.
+        Visualize all annotations the structured output of this document refers to on their corresponding pages.
 
         Args:
             scaled_width: Width to scale visualization to.
@@ -986,13 +1032,17 @@ class Document:
             show_table_structure: Whether to visualize inferred table structure.
 
         """
-        entities = self.structured_output
+        if SummaryKey.STRUCTURED_OUTPUT not in self.summary.sub_categories:
+            return
+        # the labels and the pages are taken from the references, which only the stored payload has
+        container = self.summary.get_sub_category(SummaryKey.STRUCTURED_OUTPUT)
+        entities = from_json_compatible(container.value)  # type: ignore
 
         ann_id_to_label = build_viz_labels_from_nested_entities(entities)
 
-        image_to_ann_ids: defaultdict[str, set[str]] = defaultdict(set)
+        image_to_ann_ids: defaultdict[str, list[str]] = defaultdict(list)
 
-        _walk(entities, [], image_to_ann_ids)
+        _collect_annotation_ids_by_image(entities, image_to_ann_ids)
 
         for image_id, ann_ids in image_to_ann_ids.items():
             seen: set[str] = set()

@@ -113,6 +113,67 @@ class TestResizeTransform:
         # Check scaling is applied
         assert not np.array_equal(result, coords)
 
+    @staticmethod
+    @pytest.mark.parametrize("columns", [2, 4])
+    def test_resize_points_and_box_corners(columns: int) -> None:
+        """Apply different x and y scales to points and to both corners of each box."""
+        transform = ResizeTransform(100, 150, 200, 75, "VIZ")
+        coords = np.array([[10, 20, 60, 40], [0, 0, 150, 100]], dtype=np.float32)[:, :columns]
+        resized = np.array([[5, 40, 30, 80], [0, 0, 75, 200]], dtype=np.float32)[:, :columns]
+
+        np.testing.assert_allclose(transform.apply_coords(coords.copy()), resized)
+        np.testing.assert_allclose(transform.inverse_apply_coords(resized.copy()), coords)
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "h,w,new_h,new_w",
+        [(100, 150, 50, 75), (100, 150, 200, 75), (100, 150, 37, 211), (64, 64, 64, 64)],
+    )
+    def test_resize_boxes_match_point4_path(h: int, w: int, new_h: int, new_w: int) -> None:
+        """Resizing boxes directly gives the same result as resizing their four corner points."""
+        transform = ResizeTransform(h, w, new_h, new_w, "VIZ")
+        boxes = np.array([[10, 20, 60, 40], [0, 0, 150, 100], [75.5, 12.25, 149, 99]], dtype=np.float32)
+
+        via_points = point4_to_box(transform.apply_coords(box_to_point4(boxes.copy())))
+        inverse_via_points = point4_to_box(transform.inverse_apply_coords(box_to_point4(boxes.copy())))
+
+        np.testing.assert_allclose(transform.apply_coords(boxes.copy()), via_points, rtol=1e-6)
+        np.testing.assert_allclose(transform.inverse_apply_coords(boxes.copy()), inverse_via_points, rtol=1e-6)
+
+    @staticmethod
+    @pytest.mark.parametrize("h,w,new_h,new_w", [(100, 150, 200, 75), (100, 150, 37, 211)])
+    def test_resize_boxes_round_trip(h: int, w: int, new_h: int, new_w: int) -> None:
+        """Applying and inverting the resize returns the original boxes."""
+        transform = ResizeTransform(h, w, new_h, new_w, "VIZ")
+        boxes = np.array([[10, 20, 60, 40], [0, 0, 150, 100], [75.5, 12.25, 149, 99]], dtype=np.float32)
+
+        round_trip = transform.inverse_apply_coords(transform.apply_coords(boxes.copy()))
+
+        np.testing.assert_allclose(round_trip, boxes, rtol=1e-5)
+
+    @staticmethod
+    @pytest.mark.parametrize("h,w,new_h,new_w", [(100, 150, 50, 75), (100, 150, 200, 300)])
+    def test_resize_full_image_box_matches_resized_image(
+        np_image: NDArray[np.uint8], h: int, w: int, new_h: int, new_w: int
+    ) -> None:
+        """A box covering the whole image covers the whole resized image."""
+        transform = ResizeTransform(h, w, new_h, new_w, "VIZ")
+        resized_h, resized_w = transform.apply_image(np_image).shape[:2]
+
+        result = transform.apply_coords(np.array([[0, 0, w, h]], dtype=np.float32))
+
+        np.testing.assert_allclose(result, [[0, 0, resized_w, resized_h]])
+
+    @staticmethod
+    @pytest.mark.parametrize("columns", [2, 4])
+    def test_resize_empty_coords(columns: int) -> None:
+        """Empty coordinate arrays pass through with their shape unchanged."""
+        transform = ResizeTransform(100, 150, 200, 75, "VIZ")
+        coords = np.zeros((0, columns), dtype=np.float32)
+
+        assert transform.apply_coords(coords.copy()).shape == (0, columns)
+        assert transform.inverse_apply_coords(coords.copy()).shape == (0, columns)
+
 
 class TestInferenceResize:
     """Test InferenceResize"""

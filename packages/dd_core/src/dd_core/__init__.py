@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING
 
 from .utils.file_utils import _LazyModule
 
-__version__ = "1.5.1"
+__version__ = "1.6.0"
 _IMPORT_STRUCTURE = {
     "dataflow": [
         "DataFlowReentrantGuard",
@@ -102,6 +102,7 @@ _IMPORT_STRUCTURE = {
         "ImageFormats",
         "Image",
         "Text_",
+        "StructuredValue",
         "ImageAnnotationBaseView",
         "Word",
         "Layout",
@@ -113,6 +114,8 @@ _IMPORT_STRUCTURE = {
         "ann_obj_view_factory",
         "Page",
         "resolve_reference_payload",
+        "build_structured_output",
+        "flatten_structured_output",
     ],
     "mapper": [
         "cat_to_sub_cat",
@@ -258,6 +261,7 @@ _IMPORT_STRUCTURE = {
         "PageKey",
         "ImagePadKey",
         "SummaryKey",
+        "ValidationKey",
         "RelationshipKey",
         "DocumentLabel",
         "LayoutLabel",

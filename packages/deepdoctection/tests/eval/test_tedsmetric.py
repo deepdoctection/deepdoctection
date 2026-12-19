@@ -19,12 +19,15 @@
 Testing module eval.tedsmetric
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from dd_core.dataflow import DataFromList
 from dd_core.utils.file_utils import apted_available
 
 if apted_available():
-    from deepdoctection.eval.tedsmetric import teds_metric
+    from deepdoctection.eval.tedsmetric import TedsMetric, teds_metric
 
 
 REQUIRES_APTED = pytest.mark.skipif(
@@ -44,3 +47,31 @@ def test_teds_metric_returns_correct_distance() -> None:
 
     assert number_results == 1
     assert results == 1.0
+
+
+@REQUIRES_APTED
+def test_teds_metric_dump_pairs_tables_page_by_page() -> None:
+    """
+    A table the prediction misses is paired with an empty prediction instead of shifting every later
+    ground truth table onto the prediction of another page
+    """
+
+    def page(image_id: str, *cells: str) -> SimpleNamespace:
+        tables = [SimpleNamespace(html=f"<table><tr><td>{cell}</td></tr></table>") for cell in cells]
+        return SimpleNamespace(image_id=image_id, tables=tables)
+
+    class PageTedsMetric(TedsMetric):  # pylint:disable=E0606
+        """TedsMetric on pages that need no mapping"""
+
+        mapper = staticmethod(lambda dp, *args: dp)
+
+    dataflow_gt = DataFromList([page("a", "a1", "a2"), page("b", "b1")], shuffle=False)
+    dataflow_pred = DataFromList([page("a", "a1"), page("b", "b1")], shuffle=False)
+
+    gt_list, pred_list = PageTedsMetric.dump(dataflow_gt, dataflow_pred, None)  # type: ignore
+
+    assert list(zip(gt_list, pred_list)) == [
+        ("<table><tr><td>a1</td></tr></table>", "<table><tr><td>a1</td></tr></table>"),
+        ("<table><tr><td>a2</td></tr></table>", ""),
+        ("<table><tr><td>b1</td></tr></table>", "<table><tr><td>b1</td></tr></table>"),
+    ]
