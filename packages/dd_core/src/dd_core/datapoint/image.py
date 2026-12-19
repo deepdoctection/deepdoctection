@@ -388,9 +388,7 @@ class Image(BaseModel):
 
         if "_annotation_ids" not in priv:
             # annotations passed to the constructor do not go through `dump`
-            self._annotation_ids = [
-                ann._annotation_id for ann in self.annotations if ann._annotation_id  # pylint: disable=W0212,E1133
-            ]
+            self._annotation_ids = [ann._annotation_id for ann in self.annotations if ann._annotation_id]
         if priv.get("_summary") == {}:
             _ = self.summary  # compact representation of a summary without content
         for ann in self.annotations:
@@ -861,7 +859,7 @@ class Image(BaseModel):
         return get_uuid(self.image_id, *container_ids)
 
     @model_serializer(mode="wrap")
-    def _serialize(self, handler: Callable[[Any], Any], info: SerializationInfo) -> Any:  # type: ignore[type-arg]
+    def _serialize(self, handler: Callable[[Any], Any], info: SerializationInfo) -> Any:
         """
         Use Pydantic core serializer as base, then inject legacy/private-derived keys.
         Ensures fast JSON via model_dump_json while keeping original export shape.
