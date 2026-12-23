@@ -16,7 +16,55 @@
 """
 Testing Table view class and its properties
 """
+from dd_core.datapoint import BoundingBox, CategoryAnnotation, ContainerAnnotation, Image, ImageAnnotation
 from dd_core.datapoint.view import Page
+from dd_core.utils.object_types import CellKey, LayoutLabel, RelationshipKey, TableKey, WordKey
+
+
+def _page_with_row_span() -> Page:
+    """
+    A page with one table, where the cell "Fruit" spans both rows:
+
+    | Fruit | Apple |
+    |       | Pear  |
+    """
+    image = Image(file_name="table.png", location="/test/table.png")
+    image.set_width_height(200, 200)
+
+    def _dump(category_name: LayoutLabel, box: tuple[int, int, int, int]) -> ImageAnnotation:
+        ulx, uly, lrx, lry = box
+        ann = ImageAnnotation(
+            category_name=category_name,
+            bounding_box=BoundingBox(ulx=ulx, uly=uly, lrx=lrx, lry=lry, absolute_coords=True),
+        )
+        image.dump(ann)
+        return ann
+
+    table = _dump(LayoutLabel.TABLE, (0, 0, 200, 200))
+    for table_key in (TableKey.NUMBER_OF_ROWS, TableKey.NUMBER_OF_COLUMNS):
+        table.dump_sub_category(table_key, CategoryAnnotation(category_name=table_key, category_id=2))
+
+    for text, row, column, row_span in (("Fruit", 1, 1, 2), ("Apple", 1, 2, 1), ("Pear", 2, 2, 1)):
+        ulx, uly = 100 * (column - 1), 100 * (row - 1)
+        cell = _dump(LayoutLabel.CELL, (ulx, uly, ulx + 100, uly + 100 * row_span))
+        for cell_key, value in (
+            (CellKey.ROW_NUMBER, row),
+            (CellKey.COLUMN_NUMBER, column),
+            (CellKey.ROW_SPAN, row_span),
+            (CellKey.COLUMN_SPAN, 1),
+        ):
+            cell.dump_sub_category(cell_key, CategoryAnnotation(category_name=cell_key, category_id=value))
+        table.dump_relationship(RelationshipKey.CHILD, cell.annotation_id)
+
+        word = _dump(LayoutLabel.WORD, (ulx + 10, uly + 10, ulx + 50, uly + 30))
+        word.dump_sub_category(WordKey.CHARACTERS, ContainerAnnotation(category_name=WordKey.CHARACTERS, value=text))
+        word.dump_sub_category(
+            RelationshipKey.READING_ORDER,
+            CategoryAnnotation(category_name=RelationshipKey.READING_ORDER, category_id=1),
+        )
+        cell.dump_relationship(RelationshipKey.CHILD, word.annotation_id)
+
+    return Page.from_image(image)
 
 
 class TestTableViews:
@@ -141,3 +189,16 @@ class TestTableViews:
         tables = page.tables
         for table in tables:
             assert table.number_of_columns is not None
+
+    def test_cell_spanning_several_rows_is_returned_once(self) -> None:
+        """A cell with row_span > 1 does not duplicate its content in the table exports"""
+
+        table = _page_with_row_span().tables[0]
+
+        assert [cell.text for cell in table.cells] == ["Fruit", "Apple", "Pear"]  # type: ignore
+        assert table.csv == [["Fruit ", "Apple "], ["", "Pear "]]
+        assert table.text == "Fruit Apple Pear"
+        assert [word.characters for word in table.words] == ["Fruit", "Apple", "Pear"]  # type: ignore
+        # the cell still belongs to each of the rows
+        assert [cell.text for cell in table.row(1)] == ["Fruit", "Apple"]  # type: ignore
+        assert [cell.text for cell in table.row(2)] == ["Fruit", "Pear"]  # type: ignore
