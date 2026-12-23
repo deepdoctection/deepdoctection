@@ -31,6 +31,7 @@ import numpy as np
 
 from dd_core.datapoint.annotation import ImageAnnotation
 from dd_core.datapoint.box import BoundingBox
+from dd_core.datapoint.box import area as np_area
 from dd_core.datapoint.box import ioa as np_ioa
 from dd_core.datapoint.box import merge_boxes
 from dd_core.datapoint.image import Image, MetaAnnotation
@@ -310,12 +311,11 @@ class OrderGenerator:
                 # update the top and right with the new reading block added.
                 reading_blocks.append((len(columns) - 1, ann.annotation_id))
         self.columns_detect_result = self._make_column_detect_results(columns)
-        consoldiated_cols = self._consolidate_columns(columns)
+        parent_cols = self._consolidate_columns(columns)
 
-        consolidated_columns = []
-        for idx, _ in enumerate(columns):
-            if columns[consoldiated_cols[idx]] not in consolidated_columns:
-                consolidated_columns.append(columns[consoldiated_cols[idx]])
+        outer_cols = sorted(set(parent_cols.values()))
+        consolidated_columns = [columns[idx] for idx in outer_cols]
+        consoldiated_cols = {idx: outer_cols.index(parent) for idx, parent in parent_cols.items()}
 
         reading_blocks = [(consoldiated_cols.get(x[0], x[0]), x[1]) for x in reading_blocks]
 
@@ -359,12 +359,19 @@ class OrderGenerator:
         np.fill_diagonal(ioa_matrix, 0)
         output = ioa_matrix > self.ioa_column_threshold
         child_index, parent_index = output.nonzero()
-        column_dict = {int(key): int(val) for key, val in zip(child_index, parent_index)}
-        counter = 0
+        areas = np_area(np_boxes)
+        parents = {
+            child: parent
+            for child, parent in zip(child_index.tolist(), parent_index.tolist())
+            # nearly equal columns contain each other, then the first one is the parent of the second one
+            if (areas[parent], -parent) > (areas[child], -child)
+        }
+        column_dict = {}
         for idx, _ in enumerate(columns):
-            if idx not in column_dict:
-                column_dict[idx] = counter
-                counter += 1
+            outer = idx
+            while outer in parents:
+                outer = parents[outer]
+            column_dict[idx] = outer
         if logger.isEnabledFor(DEBUG):
             logger.debug(LoggingRecord("consolidated columns", {"columns": copy(column_dict)}))
         return column_dict
