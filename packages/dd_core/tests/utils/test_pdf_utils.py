@@ -33,6 +33,7 @@ from dd_core.utils.pdf_utils import (
     load_bytes_from_pdf_file,
     pdf_to_np_array_pdfmium,
     pdf_to_np_array_poppler,
+    split_pdf,
 )
 
 POPPLER_AVAILABLE = bool(fu.pdf_to_ppm_available() or fu.pdf_to_cairo_available() or fu.get_poppler_version())
@@ -122,6 +123,22 @@ class TestLoadBytesFromPdfFile:
         pdf_bytes = load_bytes_from_pdf_file(pdf_file_path_two_pages, page_number=page_number)
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 0
+
+
+class TestSplitPdf:
+    """Test split_pdf"""
+
+    @staticmethod
+    @pytest.mark.skipif(not fu.pypdf_available(), reason="Pypdf is not installed")
+    def test_split_pdf_writes_pdf_pages(pdf_file_path_two_pages: Path, tmp_path: Path) -> None:
+        """Test file_type="pdf" writes one PDF per page, as the signature declares"""
+
+        split_pdf(pdf_file_path_two_pages, tmp_path, "pdf")
+
+        file_dir = tmp_path / pdf_file_path_two_pages.stem
+        assert sorted(p.suffix for p in file_dir.iterdir()) == [".pdf", ".pdf"]
+        for page in file_dir.iterdir():
+            assert len(get_pdf_file_reader(page).pages) == 1
 
 
 def _pdf(

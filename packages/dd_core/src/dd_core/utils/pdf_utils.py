@@ -738,7 +738,7 @@ def split_pdf(
         for i, page in enumerate(pdf.pages, start=1):
             writer = PdfWriter()
             writer.add_page(page)
-            if file_type == ".pdf":
+            if file_type == "pdf":
                 with open(file_dir / f"{filename}_{i}.pdf", "wb") as out:
                     writer.write(out)
                     writer.close()
