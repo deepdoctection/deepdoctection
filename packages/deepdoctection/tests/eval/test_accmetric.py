@@ -26,6 +26,7 @@ metric definitions.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from dd_core.dataflow import DataFromList
@@ -41,6 +42,7 @@ from deepdoctection.eval.accmetric import (
     RecallMetric,
     RecallMetricMicro,
     confusion,
+    f1_score,
     precision,
     recall,
 )
@@ -372,6 +374,16 @@ class TestF1MetricMicro:
         assert output[1] == {"key": "cell", "val": 1.0, "num_samples": 5}
         assert output[2] == {"key": "row", "val": 1.0, "num_samples": 2}
         assert output[3] == {"key": "column", "val": 1.0, "num_samples": 2}
+
+
+def test_f1_score_without_correct_predictions() -> None:
+    with np.errstate(invalid="raise"):
+        assert f1_score([1, 2], [2, 1]).tolist() == [0.0, 0.0]
+        assert f1_score([1, 2], [2, 1], micro=True) == 0.0
+
+
+def test_macro_f1_includes_categories_with_zero_precision_and_recall() -> None:
+    assert f1_score([1, 2, 3], [1, 3, 2], per_label=False) == pytest.approx(1 / 3)
 
 
 def test_confusion_counts_a_predicted_category_that_is_missing_from_ground_truth() -> None:
