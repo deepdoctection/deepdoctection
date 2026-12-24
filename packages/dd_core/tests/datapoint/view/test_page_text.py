@@ -16,7 +16,9 @@
 """
 Testing Page class text extraction methods
 """
+from dd_core.datapoint.annotation import CategoryAnnotation
 from dd_core.datapoint.view import Page, Text_
+from dd_core.utils.object_types import TokenClassWithTagLabel, WordKey
 
 
 class TestPageText:
@@ -69,3 +71,14 @@ class TestPageText:
             "token_tag_ids",
         }
         assert expected_keys.issubset(as_dict.keys())
+
+    def test_text_underscore_token_tag_ids_are_category_ids(self, page: Page) -> None:
+        """text_.token_tag_ids holds the token tag category ids and not the annotation ids"""
+        for word in page.text_.ann_ids:
+            page.base_image.get_annotation(annotation_ids=word)[0].dump_sub_category(
+                WordKey.TOKEN_TAG, CategoryAnnotation(category_name=TokenClassWithTagLabel.B_ANSWER, category_id=3)
+            )
+
+        text_ = page.text_
+        assert text_.ann_ids
+        assert text_.token_tag_ids == ["3"] * len(text_.ann_ids)
