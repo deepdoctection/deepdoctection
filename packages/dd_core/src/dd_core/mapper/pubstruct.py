@@ -20,11 +20,18 @@ Mapping annotations from Pubtabnet structure to Image structure.
 """
 import itertools
 import os
-from typing import Iterable, Optional, Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 
-from ..datapoint import BoundingBox, CategoryAnnotation, ContainerAnnotation, ImageAnnotation
+from ..datapoint import (
+    AnnotationRef,
+    BoundingBox,
+    CategoryAnnotation,
+    ContainerAnnotation,
+    ImageAnnotation,
+    ReferencePayload,
+)
 from ..datapoint.convert import convert_pdf_bytes_to_np_array_v2
 from ..datapoint.image import Image
 from ..utils.fs import load_image_from_file
@@ -317,8 +324,11 @@ def embedding_in_image(dp: Image, html: list[str], categories_name_as_key: dict[
             html.remove("<tbody>")
             html.remove("</tbody>")
 
-    html_ann = ContainerAnnotation(category_name=TableKey.HTML, value=html)
+    html_ann = ContainerAnnotation(category_name=TableKey.HTML, value=ReferencePayload(content=html))
     table_ann.dump_sub_category(TableKey.HTML, html_ann)
+    # the table view reads the number of rows and columns from the table image
+    assert table_ann.image
+    table_ann.image.summary = dp.summary
     for ann in dp.get_annotation():
         image.dump(ann)
         assert table_ann.image
@@ -326,20 +336,6 @@ def embedding_in_image(dp: Image, html: list[str], categories_name_as_key: dict[
         table_ann.dump_relationship(RelationshipKey.CHILD, ann.annotation_id)
 
     return image
-
-
-def nth_index(iterable: Iterable[str], value: str, n: int) -> Optional[int]:
-    """
-    Returns the position of the n-th string value in an iterable, e.g. a list.
-
-    Args:
-        iterable: e.g. list value: Any value `n`: `n-th` value
-
-    Returns:
-        Position if `n-th` value exists else `None`.
-    """
-    matches = (idx for idx, val in enumerate(iterable) if val == value)
-    return next(itertools.islice(matches, n - 1, n), None)
 
 
 def pub_to_image_uncur(  # pylint: disable=R0914
@@ -404,6 +400,8 @@ def pub_to_image_uncur(  # pylint: disable=R0914
 
     with MappingContextManager(str(idx)) as mapping_context:
         max_rs, max_cs = 0, 0
+        # every cell opens with "<td>" or, if it has a row or column span, with ">"
+        cell_starts = [i for i, tag in enumerate(html) if tag in ("<td>", ">")]
         if idx is None:
             raise TypeError("imgid is None but must be a string")
 
@@ -507,9 +505,9 @@ def pub_to_image_uncur(  # pylint: disable=R0914
                     image.dump(word)
                     cell_ann.dump_relationship(RelationshipKey.CHILD, word.annotation_id)
 
-                    index = nth_index(html, "<td>", number_of_cells - idx)
-                    if index:
-                        html.insert(index + 1, cell_ann.annotation_id)
+                    # cells are visited from last to first, so earlier positions do not move
+                    ref = AnnotationRef(image_id=None, annotation_id=cell_ann.annotation_id)
+                    html.insert(cell_starts[number_of_cells - idx - 1] + 1, ref)
 
         summary_ann = CategoryAnnotation(category_name=SummaryKey.SUMMARY)
         summary_ann.dump_sub_category(

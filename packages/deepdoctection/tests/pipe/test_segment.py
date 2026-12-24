@@ -380,7 +380,15 @@ class TestPubtablesSegmentationService:
 
         table.image.remove(annotation_ids=tab_cells_ann_ids)  # type: ignore
 
+        # numbers that the table already has, e.g. from ground truth, must be replaced
+        table.image.summary.dump_sub_category(  # type: ignore
+            get_type("number_of_rows"), CategoryAnnotation(category_name=get_type("number_of_rows"), category_id=7)
+        )
+
         dp = self.table_segmentation_service.pass_datapoint(dp)
+
+        summary = table.image.summary  # type: ignore
+        assert summary.get_sub_category(get_type("number_of_rows")).category_id == 2
 
         rows = dp.get_annotation(category_names=get_type("row"))
         cols = dp.get_annotation(category_names=get_type("column"))

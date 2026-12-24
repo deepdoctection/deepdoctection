@@ -30,6 +30,7 @@ import numpy as np
 import pytest
 
 from dd_core.datapoint.image import Image
+from dd_core.datapoint.view import Page
 from dd_core.mapper.pubstruct import pub_to_image
 from dd_core.utils.object_types import LayoutLabel, ObjectTypes, TableKey
 
@@ -109,3 +110,36 @@ def test_pub_to_image_dd_pipe_like(
     words = img.get_annotation(category_names=LayoutLabel.WORD)
     # One word per cell in dd_pipe_like mapping
     assert len(words) == len(cells)
+
+
+def test_pub_to_image_dd_pipe_like_table_view(
+    monkeypatch: pytest.MonkeyPatch,
+    categories_name_as_key: dict[ObjectTypes, int],  # pylint:disable=W0621
+) -> None:
+    """The table view of a dd_pipe_like image shows each cell text in its own cell, with and without spans."""
+    monkeypatch.setattr(
+        "dd_core.mapper.pubstruct.load_image_from_file",
+        lambda fn: np.zeros((100, 300, 3), dtype=np.uint8),
+    )
+    boxes = [[5, 5, 190, 45], [205, 5, 290, 45], [5, 55, 90, 95], [105, 55, 190, 95], [205, 55, 290, 95]]
+    tokens = ["<thead>", "<tr>", "<td", ' colspan="2"', ">", "</td>", "<td>", "</td>", "</tr>", "</thead>"]
+    tokens += ["<tbody>", "<tr>", "<td>", "</td>", "<td>", "</td>", "<td>", "</td>", "</tr>", "</tbody>"]
+    dp = {
+        "filename": "table.png",
+        "imgid": 1,
+        "html": {
+            "structure": {"tokens": tokens},
+            "cells": [{"tokens": list(text), "bbox": box} for text, box in zip("abcde", boxes)],
+        },
+    }
+    img = pub_to_image(categories_name_as_key, True, False, True, True, False, False)(dp)
+    assert img is not None
+    img.remove(annotation_ids=[ann.annotation_id for ann in img.get_annotation(category_names=TableKey.ITEM)])
+
+    table = Page.from_image(img, LayoutLabel.WORD, [LayoutLabel.TABLE]).tables[0]
+
+    assert (table.number_of_rows, table.number_of_columns) == (2, 3)
+    assert table.csv == [["a ", "", "b "], ["c ", "d ", "e "]]
+    assert table.html == (
+        '<table><tr><td colspan="2">a</td><td>b</td></tr><tr><td>c</td><td>d</td><td>e</td></tr></table>'
+    )
