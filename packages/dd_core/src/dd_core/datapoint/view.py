@@ -1674,7 +1674,7 @@ class Page:
             token_tags=token_tags,
             token_tag_ann_ids=token_tag_ann_ids,
             token_class_ids=token_class_ids,
-            token_tag_ids=token_tag_ann_ids,
+            token_tag_ids=token_tag_ids,
         )
 
     def get_layout_context(self, annotation_id: str, context_size: int = 3) -> list[ImageAnnotationBaseView]:
