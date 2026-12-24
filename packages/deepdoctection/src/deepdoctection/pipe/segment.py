@@ -836,6 +836,19 @@ def segment_pubtables(
     return raw_table_segments
 
 
+def _pop_table_summaries(table: ImageAnnotation) -> None:
+    """Removes existing row, column and span numbers of a table, e.g. from ground truth, so they can be set again"""
+    if table.image:
+        for key in (
+            TableKey.NUMBER_OF_ROWS,
+            TableKey.NUMBER_OF_COLUMNS,
+            TableKey.MAX_ROW_SPAN,
+            TableKey.MAX_COL_SPAN,
+        ):
+            if key in table.image.summary.sub_categories:
+                table.image.summary.pop_sub_category(key)
+
+
 @pipeline_component_registry.register("TableSegmentationService")
 class TableSegmentationService(PipelineComponent):
     """
@@ -998,6 +1011,7 @@ class TableSegmentationService(PipelineComponent):
                     for cell in cells
                     if CellKey.ROW_NUMBER in cell.sub_categories
                 )
+                _pop_table_summaries(table)
                 # TODO: the summaries should be sub categories of the underlying ann
                 self.dp_manager.set_summary_annotation(
                     TableKey.NUMBER_OF_ROWS,
@@ -1334,6 +1348,7 @@ class PubtablesSegmentationService(PipelineComponent):
                                             CellLabel.BODY, None, CellLabel.BODY, cell_ann.annotation_id
                                         )
 
+            _pop_table_summaries(table)
             # TODO: the summaries should be sub categories of the underlying ann
             self.dp_manager.set_summary_annotation(
                 TableKey.NUMBER_OF_ROWS, TableKey.NUMBER_OF_ROWS, number_of_rows, annotation_id=table.annotation_id
