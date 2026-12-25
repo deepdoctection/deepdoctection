@@ -50,6 +50,28 @@ def test_teds_metric_returns_correct_distance() -> None:
 
 
 @REQUIRES_APTED
+@pytest.mark.parametrize(
+    "gt_row, pred_row, expected",
+    [
+        ('<td colspan="2">a</td><td>b</td>', "<td colspan=2>a</td><td>b</td>", 1.0),
+        ('<td colspan="2">a</td><td>b</td>', "<td colspan=3>a</td><td>b</td>", 2 / 3),
+        ("<td>p&lt;0.05</td><td>R&amp;D</td>", "<td>p<0.05</td><td>R&D</td>", 1.0),
+        ("<td>p<0.05</td><td>R&D</td>", "<td>p<0.01</td><td>R&D</td>", 1 - 1 / 6 / 3),
+    ],
+)
+def test_teds_metric_scores_html_that_is_not_valid_xml(gt_row: str, pred_row: str, expected: float) -> None:
+    """
+    Tables are scored if they have spans without quotes or a plain < or & in the text, as `Table.html` returns them
+    """
+
+    gt_html, pred_html = (f"<table><tr>{row}</tr></table>" for row in (gt_row, pred_row))
+    results, number_results = teds_metric([gt_html], [pred_html], False)
+
+    assert number_results == 1
+    assert results == pytest.approx(expected)
+
+
+@REQUIRES_APTED
 def test_teds_metric_dump_pairs_tables_page_by_page() -> None:
     """
     A table the prediction misses is paired with an empty prediction instead of shifting every later
