@@ -155,13 +155,31 @@ class TEDS:
             return new_node
         return None
 
+    @staticmethod
+    def parse_table(html: str) -> Optional[etree._Element]:
+        """
+        Parses a table with a `HTML` parser, as the original metric does. `Table.html` is not valid `XML`: spans have no
+        quotes (`<td colspan=2>`) and the cell text can contain a plain `<` or `&`.
+
+        Args:
+            html: A table in `html` format
+
+        Returns:
+            The table element or `None`, if there is no table
+        """
+        try:
+            root = etree.fromstring(html, etree.HTMLParser(remove_comments=True))
+        except etree.XMLSyntaxError:
+            return None
+        return root.find(".//table") if root is not None else None
+
     def evaluate(self, inputs: tuple[str, str]) -> float:
         """
         Computes TEDS score between the prediction and the ground truth of a
         given sample
 
         Args:
-            inputs: A tuple of ground truth and prediction in xml format
+            inputs: A tuple of ground truth and prediction in html format
 
         Returns:
             A float value between 0.0 and 1.0, where 1.0 means perfect match
@@ -170,22 +188,13 @@ class TEDS:
         ground_truth, pred = inputs[0], inputs[1]
         if (not pred) or (not ground_truth):
             return 0.0
-        parser = etree.XMLParser()
-        try:
-            ground_truth_tr = etree.XML(ground_truth, parser)
-        except etree.XMLSyntaxError:
-            logger.info(
-                LoggingRecord(
-                    "SyntaxError while xml parsing ground truth. Sample will be removed", {"xml_gt": ground_truth}
-                )
-            )
+        ground_truth_tr = self.parse_table(ground_truth)
+        if ground_truth_tr is None:
+            logger.info(LoggingRecord("No table in ground truth. Sample will be removed", {"html_gt": ground_truth}))
             return -1.0
-        try:
-            pred_tr = etree.XML(pred, parser)
-        except etree.XMLSyntaxError:
-            logger.info(
-                LoggingRecord("SyntaxError while xml parsing prediction. Sample will be removed", {"xml_pr": pred})
-            )
+        pred_tr = self.parse_table(pred)
+        if pred_tr is None:
+            logger.info(LoggingRecord("No table in prediction. Sample will be removed", {"html_pr": pred}))
             return -1.0
 
         etree.strip_tags(pred_tr)
@@ -208,8 +217,8 @@ def teds_metric(gt_list: list[str], predict_list: list[str], structure_only: boo
     <https://arxiv.org/abs/1911.10683>
 
     Args:
-        gt_list: A list of ground truth samples in `xml` format
-        predict_list: A list of predictions in `xml` format
+        gt_list: A list of ground truth samples in `html` format
+        predict_list: A list of predictions in `html` format
         structure_only: If `True`, only the structure of the table is considered, but no text
 
     """
