@@ -142,8 +142,8 @@ def _missing_tile(inputs: set[tuple[int, int]]) -> Optional[tuple[int, int]]:
         max(a[1] for a in inputs),
     )
 
-    for x in range(min_x, max_x):
-        for y in range(min_y, max_y):
+    for x in range(min_x, max_x + 1):
+        for y in range(min_y, max_y + 1):
             if (x, y) not in inputs:
                 return (x, y)
     return None
