@@ -975,7 +975,7 @@ class Table(Layout):
             if not cells:
                 return super().get_ordered_words()
             all_words: list[ImageAnnotationBaseView] = []
-            cells.sort(key=lambda x: (x.ROW_NUMBER, x.COLUMN_NUMBER))
+            cells.sort(key=lambda x: (x.row_number, x.column_number))
             for cell in cells:
                 all_words.extend(cell.get_ordered_words())
             return all_words
