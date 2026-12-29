@@ -37,6 +37,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pytest
 
+from dd_core.datapoint.annotation import ImageAnnotation
+from dd_core.datapoint.box import BoundingBox
 from dd_core.datapoint.image import Image
 from dd_core.mapper.cocostruct import coco_to_image, image_to_coco
 
@@ -141,3 +143,15 @@ def test_image_to_coco_table_image(table_image: Image) -> None:
     assert len(anns) == 24
     assert sum(1 for a in anns if a["category_id"] == 2) == 3
     assert sum(1 for a in anns if a["category_id"] == 3) == 5
+
+
+def test_image_to_coco_relative_bounding_box() -> None:
+    """A box with relative coordinates is exported in pixels, as its area is."""
+    image = Image(file_name="page.png")
+    image.set_width_height(800, 600)
+    box = BoundingBox(absolute_coords=False, ulx=0.25, uly=0.5, lrx=0.75, lry=0.75)
+    image.dump(ImageAnnotation(category_name="word", category_id=1, bounding_box=box))
+
+    _, anns = image_to_coco(image)
+    assert anns[0]["bbox"] == [200, 300, 400, 150]
+    assert anns[0]["area"] == 60000

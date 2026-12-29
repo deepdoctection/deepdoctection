@@ -81,6 +81,8 @@ def image_to_hf_detr_training(
 
     for ann in anns:
         box = ann.get_bounding_box(dp.image_id)
+        if not box.absolute_coords:
+            box = box.transform(dp.width, dp.height, absolute_coords=True)
 
         mapped_ann: dict[str, Union[str, int, float, list[float]]] = {
             "id": "".join([c for c in ann.annotation_id if c.isdigit()])[:8],
