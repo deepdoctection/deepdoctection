@@ -228,9 +228,10 @@ class SerializerTabsepFiles:
 
         if not os.path.isdir(path):
             raise NotADirectoryError(path)
-        if not is_file_extension(file_name, ".jsonl"):
-            raise FileExtensionError(f"Expected .txt file got {path}")
+        if not is_file_extension(file_name, ".txt"):
+            raise FileExtensionError(f"Expected .txt file got {file_name}")
 
+        df.reset_state()
         with open(os.path.join(path, file_name), "w", encoding="UTF-8") as file:
             for k, dp in enumerate(df):
                 if max_datapoints is None:

@@ -40,6 +40,7 @@ from dd_core.dataflow import (
     SerializerTabsepFiles,
 )
 from dd_core.utils import file_utils as fu
+from dd_core.utils.error import FileExtensionError
 
 with try_import() as pt_import_guard:
     import jsonlines
@@ -144,6 +145,22 @@ def test_serializer_tabsep_files_load_with_max_datapoints(text_file: Path) -> No
 
     # Assert
     assert len(result) == 3
+
+
+def test_serializer_tabsep_files_save(tmp_path: Path) -> None:
+    """Save a fresh dataflow and read the requested rows back as text."""
+    rows = ["a.tif\t11\n", "b.tif\t3\n", "c.tif\t5\n"]
+    SerializerTabsepFiles.save(CustomDataFromList(rows), tmp_path, "labels.txt", max_datapoints=2)
+
+    saved = SerializerTabsepFiles.load(tmp_path / "labels.txt")
+    assert stu.collect_datapoint_from_dataflow(saved) == rows[:2]
+
+
+def test_serializer_tabsep_files_rejects_jsonl(tmp_path: Path) -> None:
+    """Reject a JSON Lines filename before creating the file."""
+    with pytest.raises(FileExtensionError):
+        SerializerTabsepFiles.save(CustomDataFromList(["a.tif\t11\n"]), tmp_path, "labels.jsonl")
+    assert not (tmp_path / "labels.jsonl").exists()
 
 
 def test_serializer_files_load(temp_dir: str) -> None:
