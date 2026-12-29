@@ -328,6 +328,58 @@ def test_order_blocks_side_by_side_columns(left_box: BoundingBox, right_box: Bou
     assert reading_order == [(1, expected[0].annotation_id), (2, expected[1].annotation_id)]
 
 
+@pytest.mark.parametrize(
+    "right_to_left, expected",
+    [(False, ["fig", "label", "mid", "right"]), (True, ["right", "mid", "fig", "label"])],
+)
+def test_order_blocks_nested_column_keeps_column_order(right_to_left: bool, expected: list[str]) -> None:
+    """
+    A column lying inside another one does not change the order of the other columns
+    """
+    boxes = {
+        "fig": (50.0, 100.0, 300.0, 800.0),
+        "label": (100.0, 600.0, 200.0, 630.0),
+        "mid": (350.0, 680.0, 600.0, 760.0),
+        "right": (650.0, 600.0, 900.0, 720.0),
+    }
+    anns = {
+        name: ImageAnnotation(
+            bounding_box=BoundingBox(ulx=box[0], uly=box[1], lrx=box[2], lry=box[3], absolute_coords=True),
+            category_name=get_type("text"),
+            category_id=1,
+            external_id=name,
+        )
+        for name, box in boxes.items()
+    }
+    order_generator = OrderGenerator(
+        starting_point_tolerance=0.005, broken_line_tolerance=0.003, height_tolerance=2.0, right_to_left=right_to_left
+    )
+
+    reading_order = order_generator.order_blocks(list(anns.values()), image_width=1000, image_height=1000)
+
+    assert [annotation_id for _, annotation_id in reading_order] == [anns[name].annotation_id for name in expected]
+
+
+def test_order_blocks_duplicate_blocks() -> None:
+    """
+    Two blocks with the same box, which contain each other, are both ordered
+    """
+    anns = [
+        ImageAnnotation(
+            bounding_box=BoundingBox(ulx=50.0, uly=100.0, lrx=300.0, lry=800.0, absolute_coords=True),
+            category_name=get_type("text"),
+            category_id=1,
+            external_id=name,
+        )
+        for name in ("first", "second")
+    ]
+    order_generator = OrderGenerator(starting_point_tolerance=0.005, broken_line_tolerance=0.003, height_tolerance=2.0)
+
+    reading_order = order_generator.order_blocks(list(anns), image_width=1000, image_height=1000)
+
+    assert sorted(annotation_id for _, annotation_id in reading_order) == sorted(ann.annotation_id for ann in anns)
+
+
 def test_build_text_order_service_reads_right_to_left_from_config() -> None:
     """
     TEXT_ORDERING.RIGHT_TO_LEFT is passed to the text order service and defaults to left to right
