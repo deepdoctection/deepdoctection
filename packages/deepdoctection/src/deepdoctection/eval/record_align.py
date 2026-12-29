@@ -164,12 +164,25 @@ def align(
     sizes_gt = [sum(bag.values()) for bag in bags_gt]
     sizes_pred = [sum(bag.values()) for bag in bags_pred]
 
-    cost = np.empty((len(bags_gt), len(bags_pred)), dtype=np.float64)
+    # A pair with no shared field-value pair has cost one, unless both bags are empty.
+    postings: dict[tuple[str, str], list[tuple[int, int]]] = defaultdict(list)
+    for column, bag_pred in enumerate(bags_pred):
+        for value, count in bag_pred.items():
+            postings[value].append((column, count))
+    empty_columns = [column for column, size in enumerate(sizes_pred) if not size]
+
+    cost = np.ones((len(bags_gt), len(bags_pred)), dtype=np.float64)
     for row, (bag_gt, size_gt) in enumerate(zip(bags_gt, sizes_gt)):
-        for column, (bag_pred, size_pred) in enumerate(zip(bags_pred, sizes_pred)):
-            matches = sum(min(count, bag_pred[value]) for value, count in bag_gt.items())
-            total = size_gt + size_pred - matches
-            cost[row, column] = 1.0 - (matches / total if total else 1.0)
+        if not size_gt:
+            cost[row, empty_columns] = 0.0
+            continue
+        intersections: dict[int, int] = defaultdict(int)
+        for value, count in bag_gt.items():
+            for column, pred_count in postings.get(value, []):
+                intersections[column] += min(count, pred_count)
+        for column, matches in intersections.items():
+            total = size_gt + sizes_pred[column] - matches
+            cost[row, column] = 1.0 - matches / total
 
     rows, columns = linear_sum_assignment(cost)
 
