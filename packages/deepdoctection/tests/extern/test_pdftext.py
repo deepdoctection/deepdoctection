@@ -83,3 +83,12 @@ def test_pdfmium2_text_detector_get_width_height_real_pdf(sample_pdf_bytes: byte
     w, h = det.get_width_height(sample_pdf_bytes)
     assert w > 0
     assert h > 0
+
+
+def test_pdfmium2_text_detector_get_width_height_same_pdf_twice(sample_pdf_bytes: bytes) -> None:
+    """test pdfmium2 text detector returns the cached page size for the same pdf bytes"""
+    pytest.importorskip("pypdfium2")
+
+    det = Pdfmium2TextDetector()
+    size = det.get_width_height(sample_pdf_bytes)
+    assert det.get_width_height(sample_pdf_bytes) == size

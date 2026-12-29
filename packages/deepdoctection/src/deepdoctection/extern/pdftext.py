@@ -35,7 +35,7 @@ with try_import() as pdfplumber_import_guard:
 
 with try_import() as pypdfmium_import_guard:
     import pypdfium2.raw as pypdfium_c
-    from pypdfium2 import PdfDocument
+    from pypdfium2 import PdfDocument, PdfPage
 
 
 def _to_detect_result(word: dict[str, str], class_name: ObjectTypes) -> DetectionResult:
@@ -170,7 +170,7 @@ class Pdfmium2TextDetector(PdfMiner):
         self.name = "Pdfmium"
         self.model_id = self.get_model_id()
         self.categories = ModelCategories(init_categories={1: LayoutLabel.LINE})
-        self._page: Optional[Page] = None
+        self._page: Optional[PdfPage] = None
 
     def predict(self, pdf_bytes: bytes) -> list[DetectionResult]:
         """
@@ -219,7 +219,7 @@ class Pdfmium2TextDetector(PdfMiner):
         """
 
         if self._pdf_bytes == pdf_bytes and self._page is not None:
-            return self._page.bbox[2], self._page.bbox[3]  # pylint: disable=E1101
+            return self._page.get_width(), self._page.get_height()
         # if the pdf bytes is not equal to the cached pdf, will recalculate values
         pdf = PdfDocument(pdf_bytes)
         self._page = pdf.get_page(0)
