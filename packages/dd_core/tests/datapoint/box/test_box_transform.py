@@ -25,6 +25,7 @@ from hypothesis import given, settings  # type: ignore
 from hypothesis import strategies as st
 
 from dd_core.datapoint import BoundingBox
+from dd_core.utils.error import BoundingBoxError
 
 
 class TestBBoxTransform:
@@ -244,7 +245,7 @@ class TestBBoxTransform:
 
         try:
             box_rel = BoundingBox(absolute_coords=False, ulx=ulx, uly=uly, width=w, height=h)
-        except BaseException:  # pylint:disable=W0718
+        except BoundingBoxError:
             # Skip invalid boxes (e.g., due to rounding edge cases)
             return
 
@@ -253,7 +254,7 @@ class TestBBoxTransform:
         try:
             box_abs = box_rel.transform(image_width=img_w, image_height=img_h, absolute_coords=True)
             box_rel_2 = box_abs.transform(image_width=img_w, image_height=img_h, absolute_coords=False)
-        except BaseException:  # pylint:disable=W0718
+        except BoundingBoxError:
             # Skip if transform fails due to edge cases
             return
 
@@ -285,9 +286,8 @@ class TestBBoxTransform:
 
         try:
             box_rel = box_abs.transform(image_width=img_w, image_height=img_h, absolute_coords=False)
-        except BaseException:  # pylint:disable=W0718
+        except BoundingBoxError:
             # Skip boxes that fail transformation (e.g., due to rounding to zero width/height)
-            # BoundingBoxError is a BaseException, not Exception
             return
 
         assert 0.0 <= box_rel.ulx <= 1.0

@@ -59,6 +59,8 @@ def _zmq_catch_error(name):
             logger.info(LoggingRecord(f"_zmq_catch_error: [{name}]  Socket closed."))
             raise DataFlowTerminatedError() from exc
         raise ValueError() from exc
+    except DataFlowTerminatedError:  # raised by a wrapped dataflow
+        raise
     except Exception as exc:
         raise ValueError() from exc
 

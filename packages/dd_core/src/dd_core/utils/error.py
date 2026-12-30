@@ -20,28 +20,28 @@ Custom exceptions
 """
 
 
-class BoundingBoxError(BaseException):
+class BoundingBoxError(Exception):
     """Special exception only for `datapoint.box.BoundingBox`"""
 
 
-class AnnotationError(BaseException):
+class AnnotationError(Exception):
     """Special exception only for `datapoint.annotation.Annotation`"""
 
 
-class ImageError(BaseException):
+class ImageError(Exception):
     """Special exception only for `datapoint.image.Image`"""
 
 
-class UUIDError(BaseException):
+class UUIDError(Exception):
     """Special exception only for `utils.identifier`"""
 
 
-class DependencyError(BaseException):
+class DependencyError(Exception):
     """Special exception only for missing dependencies. We do not use the internals `ImportError` or
     `ModuleNotFoundError`."""
 
 
-class DataFlowTerminatedError(BaseException):
+class DataFlowTerminatedError(Exception):
     """
     An exception indicating that the `DataFlow` is unable to produce any more data.
 
@@ -50,7 +50,7 @@ class DataFlowTerminatedError(BaseException):
     """
 
 
-class DataFlowResetStateNotCalledError(BaseException):
+class DataFlowResetStateNotCalledError(Exception):
     """
     An exception indicating that `reset_state()` has not been called before starting iteration.
 
@@ -68,7 +68,7 @@ class DuplicateObjectTypeError(ValueError):
     """Raised when two different enum members share the same string value."""
 
 
-class MalformedData(BaseException):
+class MalformedData(Exception):
     """
     Exception class for malformed data.
 
@@ -76,7 +76,7 @@ class MalformedData(BaseException):
     """
 
 
-class FileExtensionError(BaseException):
+class FileExtensionError(Exception):
     """
     Exception class for wrong file extensions.
     """

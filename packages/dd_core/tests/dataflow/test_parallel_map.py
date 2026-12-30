@@ -24,7 +24,9 @@ import pytest
 
 import shared_test_utils as stu
 from dd_core.dataflow import DataFromList, MultiProcessMapData, MultiThreadMapData
+from dd_core.dataflow.parallel_map import _zmq_catch_error
 from dd_core.utils import file_utils as fu
+from dd_core.utils.error import DataFlowTerminatedError
 
 
 @pytest.mark.skipif(not fu.pyzmq_available(), reason="Pyzmq is not installed")
@@ -73,3 +75,13 @@ def test_multi_process_map_data_applies_mapping_function(simple_list_dataflow: D
     # Check that all lists have been reversed (order may vary due to parallelism)
     output_sorted = sorted(output)  # type: ignore
     assert output_sorted == [["b", "a"], ["d", "c"], ["f", "e"]]
+
+
+@pytest.mark.skipif(not fu.pyzmq_available(), reason="Pyzmq is not installed")
+def test_zmq_catch_error_passes_on_dataflow_terminated_error() -> None:
+    """
+    Test that a DataFlowTerminatedError of a wrapped dataflow is not converted into a ValueError
+    """
+    with pytest.raises(DataFlowTerminatedError):
+        with _zmq_catch_error("test"):
+            raise DataFlowTerminatedError()
