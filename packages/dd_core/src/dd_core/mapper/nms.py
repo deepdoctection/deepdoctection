@@ -103,15 +103,21 @@ def pt_nms_image_annotations(
             return ann.score
         raise ValueError("score cannot be None")
 
-    # Perform NMS only on non-priority annotations
-    ann_ids = np.array([ann.annotation_id for ann in anns], dtype="object")
+    # An annotation without a bounding box has no geometry to compare, so it cannot suppress
+    # another annotation or be suppressed by one. It is kept, like a priority annotation.
+    boxed_anns = [ann for ann in anns if ann.bounding_box is not None]
+    boxless_ann_ids = [ann.annotation_id for ann in anns if ann.bounding_box is None]
 
-    # Get boxes for non-priority annotations
-    boxes = torch.tensor(
-        [ann.get_bounding_box(image_id).to_list(mode="xyxy") for ann in anns if ann.bounding_box is not None]
-    )
+    if not boxed_anns:
+        return list(set(priority_ann_ids + boxless_ann_ids))
 
-    scores = torch.tensor([priority_to_confidence(ann, prio) for ann in anns])
+    # Ids, boxes and scores are read off the same sequence, so the indices batched_nms
+    # returns line up with the ids they belong to.
+    ann_ids = np.array([ann.annotation_id for ann in boxed_anns], dtype="object")
+
+    boxes = torch.tensor([ann.get_bounding_box(image_id).to_list(mode="xyxy") for ann in boxed_anns])
+
+    scores = torch.tensor([priority_to_confidence(ann, prio) for ann in boxed_anns])
     class_mask = torch.ones(len(boxes), dtype=torch.uint8)
 
     keep = batched_nms(boxes, scores, class_mask, threshold)
@@ -124,4 +130,4 @@ def pt_nms_image_annotations(
         kept_ids = kept_ids.tolist()
 
     # Combine priority annotations with surviving non-priority annotations
-    return list(set(priority_ann_ids + kept_ids))
+    return list(set(priority_ann_ids + boxless_ann_ids + kept_ids))

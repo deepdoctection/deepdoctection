@@ -27,6 +27,8 @@ environment.
 
 import pytest
 
+from dd_core.datapoint.annotation import ImageAnnotation
+from dd_core.datapoint.box import BoundingBox
 from dd_core.mapper import nms, pt_nms_image_annotations
 from dd_core.utils.file_utils import pytorch_available
 
@@ -71,3 +73,53 @@ def test_pt_nms_image_annotations_returns_expected_subset_with_prio(annotations)
     anns = dp_image.get_annotation()
     output = pt_nms_image_annotations(anns, threshold=0.01, prio="title")
     assert "773eb5ea-1757-3f18-88f3-fdffebe771cc" not in output
+
+
+def _annotation(external_id: str, box: tuple[float, float, float, float] = None, score: float = None):  # type: ignore
+    """An `ImageAnnotation` with a fixed id, optionally without a bounding box."""
+    return ImageAnnotation(
+        external_id=external_id,
+        category_name="word",
+        category_id=1,
+        score=score,
+        bounding_box=(
+            BoundingBox(absolute_coords=True, ulx=box[0], uly=box[1], lrx=box[2], lry=box[3])
+            if box is not None
+            else None
+        ),
+    )
+
+
+@pytest.mark.skipif(not pytorch_available(), reason="torch is not installed")
+def test_pt_nms_image_annotations_keeps_an_annotation_without_a_bounding_box() -> None:
+    """An annotation with no bounding box has no geometry to suppress or be suppressed by."""
+    no_box = _annotation("no-box", score=0.95)
+    keep = _annotation("keep", (0.0, 0.0, 10.0, 10.0), 0.9)
+    suppressed = _annotation("suppressed", (1.0, 1.0, 11.0, 11.0), 0.8)
+    disjoint = _annotation("disjoint", (50.0, 50.0, 60.0, 60.0), 0.7)
+
+    output = pt_nms_image_annotations([no_box, keep, suppressed, disjoint], threshold=0.5)
+
+    assert set(output) == {no_box.annotation_id, keep.annotation_id, disjoint.annotation_id}
+    assert suppressed.annotation_id not in output
+
+
+@pytest.mark.skipif(not pytorch_available(), reason="torch is not installed")
+def test_pt_nms_image_annotations_with_every_box_missing() -> None:
+    """With nothing to compare, every annotation survives."""
+    anns = [_annotation("first", score=0.9), _annotation("second", score=0.8)]
+
+    output = pt_nms_image_annotations(anns, threshold=0.5)
+
+    assert set(output) == {ann.annotation_id for ann in anns}
+
+
+@pytest.mark.skipif(not pytorch_available(), reason="torch is not installed")
+def test_pt_nms_image_annotations_keeps_a_box_less_annotation_that_has_no_score() -> None:
+    """A score is only needed for an annotation that takes part in the suppression."""
+    no_box = _annotation("no-box")
+    keep = _annotation("keep", (0.0, 0.0, 10.0, 10.0), 0.9)
+
+    output = pt_nms_image_annotations([no_box, keep], threshold=0.5)
+
+    assert set(output) == {no_box.annotation_id, keep.annotation_id}
