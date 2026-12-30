@@ -218,7 +218,8 @@ def f1_score(
 
     np_precision = precision(label_gt, label_predictions, masks, micro)
     np_recall = recall(label_gt, label_predictions, masks, micro)
-    f_1 = 2 * np_precision * np_recall / (np_precision + np_recall)
+    denominator = np_precision + np_recall
+    f_1 = 2 * np_precision * np_recall / np.where(denominator == 0, 1.0, denominator)
     if per_label:
         return f_1
     return np.average(f_1)
