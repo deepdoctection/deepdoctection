@@ -123,6 +123,17 @@ class TestLoadBytesFromPdfFile:
         assert isinstance(pdf_bytes, bytes)
         assert len(pdf_bytes) > 0
 
+    @staticmethod
+    @pytest.mark.parametrize("page_number", [0, -1, 3])
+    @pytest.mark.skipif(not fu.pypdf_available(), reason="Pypdf is not installed")
+    def test_load_bytes_from_pdf_file_rejects_page_out_of_range(
+        pdf_file_path_two_pages: Path, page_number: int
+    ) -> None:
+        """A page number outside 1..len(pages) is rejected, not wrapped around"""
+
+        with pytest.raises(ValueError, match="page_number"):
+            load_bytes_from_pdf_file(pdf_file_path_two_pages, page_number=page_number)
+
 
 def _pdf(
     width: float, height: float, crop_box: tuple[float, float, float, float] | None = None, rotate: int = 0

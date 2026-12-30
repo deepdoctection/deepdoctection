@@ -763,16 +763,21 @@ def load_bytes_from_pdf_file(path: PathLikeOrStr, page_number: int = 1) -> B64:
 
     Args:
         path: The path to a PDF file. If more pages are available, it will take the first page.
-        page_number: The 1-based page number to load. Raises `IndexError` if the document has fewer pages.
+        page_number: The 1-based page number to load.
 
     Returns:
         A bytes representation of the file.
+
+    Raises:
+        ValueError: If `page_number` is not a page of the document.
 
     """
 
     assert is_file_extension(path, [".pdf"]), f"type not allowed: {path}"
 
     file_reader = get_pdf_file_reader(path)
+    if not 1 <= page_number <= len(file_reader.pages):
+        raise ValueError(f"page_number must be between 1 and {len(file_reader.pages)}, but is {page_number}")
     buffer = BytesIO()
     writer = get_pdf_file_writer()
     writer.add_page(file_reader.pages[page_number - 1])
