@@ -120,6 +120,17 @@ class TestTableViews:
             words = table.words
             assert isinstance(words, list)
 
+    def test_table_get_ordered_words_follows_cells(self, page: Page) -> None:
+        """Table.get_ordered_words() returns the words cell by cell, in row and column order"""
+
+        tables = page.tables
+        assert tables
+        for table in tables:
+            cells = sorted(table.cells, key=lambda cell: (cell.row_number, cell.column_number))
+            expected = [word.annotation_id for cell in cells for word in cell.get_ordered_words()]
+            assert expected
+            assert [word.annotation_id for word in table.get_ordered_words()] == expected
+
     def test_table_kv_header_rows_returns_mapping(self, page: Page) -> None:
         """Table.kv_header_rows() returns a mapping"""
 
