@@ -157,6 +157,17 @@ class TestAlign:
         assert unmatched_pred == [1]
 
     @staticmethod
+    def test_align_repeated_values_and_empty_records() -> None:
+        """Count repeated values per field and keep the empty-record match."""
+        repeated = {"items": [{"id": "A"}, {"id": "A"}, {"id": "B"}]}
+        gt = [repeated, {}, {"amount": "A"}]
+        pred = [{}, {"items": [{"id": "A"}, {"id": "B"}]}, repeated, {"other": "A"}]
+
+        assert align(gt, pred) == ([(0, 2), (1, 0)], [2], [1, 3])
+        assert align(gt, pred[:2], min_similarity=0.7) == ([(1, 0)], [0, 2], [1])
+        assert align(gt, pred[:2], min_similarity=0.6) == ([(0, 1), (1, 0)], [2], [])
+
+    @staticmethod
     def test_align_one_side_empty() -> None:
         """
         Every record on the non-empty side is reported unmatched
