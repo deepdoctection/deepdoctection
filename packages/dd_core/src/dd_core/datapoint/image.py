@@ -774,14 +774,14 @@ class Image(BaseModel):
                 else tuple(get_type(cat_name) for cat_name in category_names)
             )
 
-        ann_ids = [annotation_ids] if isinstance(annotation_ids, str) else annotation_ids
         service_ids = [service_ids] if isinstance(service_ids, str) else service_ids
         model_id = [model_id] if isinstance(model_id, str) else model_id
 
         anns = filter(lambda x: x.active, self.annotations) if ignore_inactive else self.annotations
         if category_names is not None:
             anns = filter(lambda x: x.category_name in category_names, anns)
-        if ann_ids is not None:
+        if annotation_ids is not None:
+            ann_ids = {annotation_ids} if isinstance(annotation_ids, str) else set(annotation_ids)
             anns = filter(lambda x: x.annotation_id in ann_ids, anns)
         if service_ids is not None:
             anns = filter(lambda x: x.service_id in service_ids, anns)

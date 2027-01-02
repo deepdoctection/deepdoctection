@@ -45,6 +45,25 @@ class TestPageAnnotations:
             if filtered:
                 assert filtered[0].annotation_id == target_id
 
+    def test_bulk_annotation_ids_preserve_order_without_repeated_scans(self, page: Page) -> None:
+        """Child IDs constrain both views without scanning the ID list for every annotation."""
+
+        class ChildIds(list[str]):
+            scans = 0
+
+            def __contains__(self, item: object) -> bool:
+                self.scans += 1
+                return super().__contains__(item)
+
+        for source in (page, page.base_image):
+            ids = [ann.annotation_id for ann in source.get_annotation()]
+            expected = ids[::2]
+            requested = ChildIds([*reversed(expected), expected[0], "unknown"])
+            result = source.get_annotation(annotation_ids=requested)
+            assert [ann.annotation_id for ann in result] == expected
+            assert requested.scans <= 1
+            assert not source.get_annotation(annotation_ids=[])
+
     def test_get_annotation_filters_by_annotation_ids_list(self, page: Page) -> None:
         """get_annotation() can filter by list of annotation_ids"""
         all_anns = page.get_annotation()
